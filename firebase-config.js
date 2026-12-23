@@ -1,6 +1,5 @@
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
-  apiKey: "AIzaSyBYvNZZCuHlOb0I2OGHuWaBgW7wkCk9vEI",
+export const firebaseConfig = {
+  apiKey: "AIzaSyBYvNZZCuH1Ob0I2OGHuWaBgW7wkCk9vEI",
   authDomain: "sigap-banjir.firebaseapp.com",
   databaseURL: "https://sigap-banjir-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "sigap-banjir",
