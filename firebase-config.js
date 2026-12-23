@@ -1,5 +1,5 @@
 export const firebaseConfig = {
-  apiKey: "AIzaSyBYvNZZCuH1Ob0I2OGHuWaBgW7wkCk9vEI",
+  apiKey: "AIzaSyBYvNZZCuHlOb0I2OGHuWaBgW7wkCk9vEI",
   authDomain: "sigap-banjir.firebaseapp.com",
   databaseURL: "https://sigap-banjir-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "sigap-banjir",
