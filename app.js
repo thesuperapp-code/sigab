@@ -1,59 +1,49 @@
 import { firebaseConfig } from "./firebase-config.js";
+import { NAMA, batas, tingkat, calcStatus, waktu, dataPos, terkini, tren, peringatan, diHulu, aksesSungai } from "./logika.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged
+  getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
+  createUserWithEmailAndPassword, setPersistence, inMemoryPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, collection, query, where, orderBy, limit,
-  onSnapshot, addDoc, updateDoc, serverTimestamp
+  initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, collection, query, where, orderBy, limit,
+  onSnapshot, addDoc, updateDoc, getDocs, writeBatch, serverTimestamp, Timestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+// cache lokal: laporan tetap tersimpan saat sinyal hilang, terkirim saat sinyal kembali
+const db = initializeFirestore(app, { localCache: persistentLocalCache() });
 
 const el = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const jam = (t) => (t ? new Date(t).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : "-");
+const tgl = (t) => (t ? new Date(t).toLocaleString("id-ID", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "-");
 
-let currentUser = null;
-let currentProfile = null;
-let posMap = new Map();
-let latestReports = [];
-let unsubs = [];
+let user = null, profil = null, unsubs = [];
+let sungai = [], pos = [], laporan = [], petugas = [];
+let hal = "Beranda", grafikPos = null, peta = null, sedangIsi = false;
+const sumber = { pos: new Map(), laporan: new Map() };
+const foto = new Map();
 
-function clearSubs() {
-  unsubs.forEach((fn) => fn());
-  unsubs = [];
+const admin = () => profil?.role === "admin";
+const cari = (id) => pos.find((p) => p.id === id);
+const posSaya = () => (admin() ? pos : (profil.posIds || []).map(cari).filter(Boolean));
+function terlihat() {
+  if (admin()) return pos;
+  const saya = posSaya(), sendiri = new Set(saya.map((p) => p.sungaiId));
+  const hulu = new Set(saya.flatMap((p) => diHulu(pos, p.id).map((h) => h.p.id)));
+  return pos.filter((p) => (p.sungaiId && sendiri.has(p.sungaiId)) || hulu.has(p.id) || saya.includes(p));
+}
+const sungaiTerlihat = () => (admin() ? sungai : sungai.filter((s) => terlihat().some((p) => p.sungaiId === s.id)));
+
+function galat(err) {
+  console.error(err);
+  el("galat").textContent = "Terjadi kendala: " + err.message;
+  el("galat").classList.remove("hidden");
 }
 
-function calcStatus(tma, pos) {
-  if (!pos) return "AMAN";
-  if (tma >= (pos.awas ?? 161)) return "AWAS";
-  if (tma >= (pos.waspada ?? 121)) return "WASPADA";
-  if (tma >= (pos.siaga ?? 80)) return "SIAGA";
-  return "AMAN";
-}
-
-// Kompres foto ke JPEG kecil agar muat aman di dokumen Firestore (tanpa Storage)
-async function fileToCompactDataUrl(file, maxWidth = 480, quality = 0.55) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxWidth / bitmap.width);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext("2d");
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-  let dataUrl = canvas.toDataURL("image/jpeg", quality);
-  if (dataUrl.length > 350000) {
-    dataUrl = canvas.toDataURL("image/jpeg", 0.35);
-  }
-  if (dataUrl.length > 650000) {
-    throw new Error("Ukuran foto masih terlalu besar setelah dikompres. Coba foto ulang.");
-  }
-  return dataUrl;
-}
-
-// LOGIN
+/* ---------- LOGIN ---------- */
 el("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   el("loginMsg").textContent = "Memverifikasi akun SIGAB...";
@@ -64,233 +54,407 @@ el("loginForm").addEventListener("submit", async (e) => {
     el("loginMsg").textContent = "Login gagal: " + err.message;
   }
 });
-
 el("btnLogout").addEventListener("click", () => signOut(auth));
 
-onAuthStateChanged(auth, async (user) => {
-  clearSubs();
-  currentUser = user;
-  if (!user) {
-    el("loginView").classList.remove("hidden");
-    el("pemantauView").classList.add("hidden");
-    el("adminView").classList.add("hidden");
-    el("roleBadge").classList.add("hidden");
-    el("btnLogout").classList.add("hidden");
-    el("subTitle").textContent = "Sistem Siaga & Pemantau Banjir";
-    return;
+function bersihkan() {
+  unsubs.forEach((f) => f());
+  unsubs = [];
+  sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
+  sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
+  if (peta) { peta.remove(); peta = null; }
+  el("halaman").innerHTML = "";
+  el("laporanForm").reset();
+  el("formMsg").textContent = "";
+}
+
+function tampilLogin(pesan = "") {
+  ["halaman", "laporView", "nav", "roleBadge", "btnLogout", "galat"].forEach((i) => el(i).classList.add("hidden"));
+  el("loginView").classList.remove("hidden");
+  el("subTitle").textContent = "Sistem Siaga & Pemantau Banjir";
+  el("loginMsg").textContent = pesan;
+}
+
+onAuthStateChanged(auth, async (u) => {
+  bersihkan();
+  user = u;
+  if (!u) return tampilLogin(el("loginMsg").textContent);
+  try {
+    const snap = await getDoc(doc(db, "users", u.uid));
+    if (!snap.exists() || snap.data().aktif === false) {
+      el("loginMsg").textContent = "Akun ini belum terdaftar atau sudah dinonaktifkan. Hubungi admin.";
+      return signOut(auth);
+    }
+    profil = snap.data();
+  } catch (err) {
+    return tampilLogin("Gagal memuat profil: " + err.message);
   }
-
-  const snap = await getDoc(doc(db, "users", user.uid));
-  currentProfile = snap.exists() ? snap.data() : { role: "pemantau", name: user.email };
-
   el("loginView").classList.add("hidden");
-  el("roleBadge").textContent = currentProfile.role;
-  el("roleBadge").classList.remove("hidden");
-  el("btnLogout").classList.remove("hidden");
-  el("subTitle").textContent = currentProfile.name || user.email;
-
-  startPosListener();
-  if (currentProfile.role === "admin") {
-    el("adminView").classList.remove("hidden");
-    el("pemantauView").classList.add("hidden");
-    startAdminListeners();
-  } else {
-    el("pemantauView").classList.remove("hidden");
-    el("adminView").classList.add("hidden");
-    startPemantauListeners();
-  }
+  ["nav", "roleBadge", "btnLogout", "halaman"].forEach((i) => el(i).classList.remove("hidden"));
+  el("roleBadge").textContent = profil.role;
+  el("subTitle").textContent = profil.name || u.email;
+  mulaiDengar();
+  tampil();
 });
 
-function startPosListener() {
-  const unsub = onSnapshot(collection(db, "pos_pantau"), (snap) => {
-    posMap.clear();
-    const select = el("posSelect");
-    const prevVal = select ? select.value : "";
-    if (select) select.innerHTML = "";
+/* ---------- DATA ---------- */
+const isi = (snap) => { const a = []; snap.forEach((d) => a.push({ id: d.id, ...d.data() })); return a; };
+function dengar(q, terima) { unsubs.push(onSnapshot(q, (s) => { terima(isi(s)); segarkan(); }, galat)); }
+function gabung(jenis, kunci, baris) {
+  sumber[jenis].set(kunci, baris);
+  const m = new Map();
+  sumber[jenis].forEach((a) => a.forEach((x) => m.set(x.id, x)));
+  if (jenis === "pos") pos = [...m.values()].sort((a, b) => String(a.name).localeCompare(b.name));
+  else laporan = [...m.values()].sort((a, b) => waktu(b) - waktu(a));
+}
 
-    let alertCount = 0;
-    snap.forEach((d) => {
-      const data = { id: d.id, ...d.data() };
-      posMap.set(d.id, data);
-      if (data.latestStatus === "WASPADA" || data.latestStatus === "AWAS") alertCount++;
-
-      if (select) {
-        const opt = document.createElement("option");
-        opt.value = d.id;
-        opt.textContent = `${data.name} (${data.latestStatus || "AMAN"})`;
-        select.appendChild(opt);
-      }
+function mulaiDengar() {
+  dengar(collection(db, "sungai"), (a) => { sungai = a.sort((x, y) => String(x.nama).localeCompare(y.nama)); });
+  const L = collection(db, "laporan_banjir"), P = collection(db, "pos_pantau");
+  if (admin()) {
+    dengar(P, (a) => gabung("pos", "semua", a));
+    dengar(query(L, orderBy("createdAt", "desc"), limit(300)), (a) => gabung("laporan", "semua", a));
+    dengar(collection(db, "users"), (a) => { petugas = a; });
+  } else {
+    (profil.sungaiIds || []).forEach((sid) => {
+      dengar(query(P, where("sungaiId", "==", sid)), (a) => gabung("pos", sid, a));
+      dengar(query(L, where("sungaiId", "==", sid), orderBy("createdAt", "desc"), limit(100)), (a) => gabung("laporan", sid, a));
     });
+    // penugasan diubah admin: muat ulang agar akses ikut berubah
+    const kunci = (p) => JSON.stringify([p?.posIds, p?.sungaiIds, p?.aktif]), awal = kunci(profil);
+    unsubs.push(onSnapshot(doc(db, "users", user.uid), (s) => { if (kunci(s.data()) !== awal) location.reload(); }, galat));
+    dengar(query(L, where("uid", "==", user.uid), orderBy("createdAt", "desc"), limit(20)), (a) => gabung("laporan", "saya", a));
+  }
+}
 
-    if (select) {
-      if (currentProfile?.posId && posMap.has(currentProfile.posId) && !prevVal) {
-        select.value = currentProfile.posId;
-      } else if (prevVal && posMap.has(prevVal)) {
-        select.value = prevVal;
-      }
+/* ---------- TAMPILAN ---------- */
+const IKON = { Beranda: "🏠", Lapor: "📝", Grafik: "📈", Peta: "🗺️", Riwayat: "🕘", Kelola: "⚙️" };
+
+function pil(p, tma) {
+  return tma == null ? '<span class="pill KOSONG">Belum ada data</span>' : `<span class="pill ${calcStatus(tma, p)}">${calcStatus(tma, p)}</span>`;
+}
+function umur(p, x) {
+  if (!x) return "";
+  const m = Math.max(0, Math.round((Date.now() - x.waktu) / 60000));
+  const telat = m > (tingkat(p, x.tma) ? 15 : 60);
+  return `<span class="${telat ? "telat" : "muted"}">${tgl(x.waktu)}, ${m} menit lalu${telat ? " · laporan terlambat" : ""}${x.oleh ? " · " + esc(x.oleh) : ""}${x.cek ? "" : " · belum diverifikasi"}</span>`;
+}
+function teksAwas(h) {
+  const eta = !h.tiba ? "Waktu tiba <b>belum diketahui</b>, bersiap dari sekarang."
+    : Date.now() > h.tiba[1] ? "Perkiraan waktu tiba sudah lewat, tetap waspada."
+    : `Perkiraan tiba ${jam(h.tiba[0])}–${jam(h.tiba[1])}${h.uji ? " (perkiraan awal, belum teruji)" : ""}.`;
+  return `⚠️ <b>${esc(h.p.name)}</b> ${calcStatus(h.x.tma, h.p)}, ${h.x.tma} cm, ${tren(h.x)} (${jam(h.x.waktu)}${h.x.cek ? "" : ", belum diverifikasi"}). ${eta}`;
+}
+function papan(p, x) {
+  const t = x?.tma ?? 0, maks = Math.max(250, Math.ceil(t / 50) * 50);
+  let g = "";
+  for (let c = 0; c <= maks; c += 25) {
+    const v = 120 - (c / maks) * 115;
+    g += `<path d="M26 ${v}h${c % 50 ? 7 : 12}" stroke="#211a45"/>` + (c % 50 || maks > 500 && c % 100 ? "" : `<text x="1" y="${v + 3}" font-size="8">${c}</text>`);
+  }
+  let w = "M-20 0";
+  for (let i = 0; i < 6; i++) w += "q5 -4 10 0t10 0";
+  return `<svg class="papan" viewBox="0 0 62 125" role="img" aria-label="Papan duga ${t} cm"><rect x="24" y="3" width="18" height="118" fill="#fff6cf" stroke="#3a2394"/>${g}${x ? `<g class="naik"><g transform="translate(0 ${120 - (t / maks) * 115})" opacity=".55"><path class="ombak" d="${w}V130H-20Z" fill="#0f8fcf"/></g></g>` : ""}</svg>`;
+}
+function kartu(p) {
+  const x = terkini(laporan, p);
+  return `<div class="card baris">${papan(p, x)}<div class="isi"><h3>${esc(p.name)}</h3>${x ? `<span class="tma">${x.tma} cm</span> ` : ""}${pil(p, x?.tma)} <span class="muted">${x ? tren(x) : ""}</span><br>${umur(p, x)}
+    <div class="actions"><button class="btn-ok" data-lapor="${p.id}">Lapor</button></div></div></div>`;
+}
+function aliran(daftar) {
+  const saya = new Set(posSaya().map((p) => p.id));
+  // urutkan dari hulu: makin banyak pos di hulunya, makin ke hilir
+  return [...daftar].sort((a, b) => diHulu(pos, a.id).length - diHulu(pos, b.id).length).map((p) => {
+    const x = terkini(laporan, p), n = cari(p.hilirId);
+    return `<div class="card"><h3>${esc(p.name)} ${!admin() && saya.has(p.id) ? '<span class="muted">(pos Anda)</span>' : ""}</h3>${pil(p, x?.tma)} ${x ? `<b>${x.tma} cm</b> ${tren(x)}` : ""}<br>${umur(p, x)}</div>` +
+      (n ? `<div class="panah">↓ ke ${esc(n.name)}: ${p.tempuhMin > 0 ? `${p.tempuhMin}–${p.tempuhMaks} menit` : "waktu tempuh belum diketahui"}</div>` : "");
+  }).join("");
+}
+
+function itemLaporan(r, aksi) {
+  const p = cari(r.posId);
+  const gambar = r.photoDataUrl || foto.get(r.id);
+  return `<div class="card"><b>${esc(r.posName || p?.name || r.posId)}</b> · ${esc(r.tma)} cm ${pil(p, r.tma)}<br>
+    <span class="muted">${tgl(waktu(r))} · ${esc(r.reporterName)} · ${esc(r.condition || "-")} · hujan ${esc(r.rain || 0)} mm · ${r.statusVerifikasi === "approved" ? "disetujui" : r.statusVerifikasi === "revision" ? "diminta revisi" : "menunggu verifikasi"}</span>
+    ${r.note ? `<div>📝 ${esc(r.note)}</div>` : ""}${gambar ? `<img class="foto" src="${esc(gambar)}" alt="Foto lapangan">` : ""}
+    <div class="actions">${!gambar && r.adaFoto ? `<button class="btn-ghost" data-foto="${r.id}">Lihat foto</button>` : ""}
+    ${aksi ? `<button class="btn-ok" data-act="approved" data-id="${r.id}">Setujui</button><button class="btn-warn" data-act="revision" data-id="${r.id}">Revisi</button>` : ""}</div></div>`;
+}
+
+const halaman = {
+  Beranda() {
+    const saya = posSaya();
+    const awas = saya.flatMap((p) => peringatan(pos, laporan, p.id).map((h) => `<div class="card awas-box"><span class="muted">Untuk ${esc(p.name)}</span><br>${teksAwas(h)}</div>`)).join("");
+    let atas = "";
+    if (admin()) {
+      const siaga = pos.filter((p) => { const x = terkini(laporan, p); return x && tingkat(p, x.tma); }).length;
+      const antre = laporan.filter((r) => r.statusVerifikasi === "pending");
+      atas = `<div class="kpi"><div class="card">Pos Aktif<b>${pos.length}</b></div><div class="card">Siaga ke atas<b>${siaga}</b></div>
+        <div class="card">Pending Verifikasi<b>${antre.length}</b></div><div class="card">Laporan dimuat<b>${laporan.length}</b></div></div>
+        <h2 class="judul">Antrean Verifikasi</h2>${antre.map((r) => itemLaporan(r, true)).join("") || '<div class="card muted">Tidak ada antrean.</div>'}
+        <button class="btn-ghost" data-csv>Ekspor CSV</button>`;
     }
+    const tanpa = pos.filter((p) => !p.sungaiId);
+    return atas + `<h2 class="judul">Peringatan dari hulu</h2>${awas || '<div class="card muted">Tidak ada peringatan dari pos hulu. Ini bukan jaminan aman: hujan lokal tetap bisa menaikkan air.</div>'}
+      ${admin() ? "" : '<h2 class="judul">Pos saya</h2>' + (saya.map(kartu).join("") || '<div class="card">Belum ada pos yang ditugaskan. Hubungi admin.</div>')}
+      ${sungaiTerlihat().map((s) => `<h2 class="judul">${esc(s.nama)} (hulu ke hilir)</h2>${aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card muted">Belum ada pos.</div>'}`).join("")}
+      ${admin() && tanpa.length ? `<h2 class="judul">Belum masuk sungai (atur di Kelola)</h2>${aliran(tanpa)}` : ""}`;
+  },
+  Grafik() {
+    const boleh = terlihat(), p = boleh.find((q) => q.id === grafikPos) || posSaya()[0] || boleh[0];
+    if (!p) return '<div class="card">Belum ada pos.</div>';
+    grafikPos = p.id;
+    const kelompok = [...sungaiTerlihat(), { id: undefined, nama: "Belum masuk sungai" }];
+    const pilih = `<div class="card chips">${kelompok.map((s) => {
+      const a = boleh.filter((q) => (q.sungaiId || undefined) === s.id);
+      return a.length ? `<div><span class="muted">${esc(s.nama)}</span><br>${a.map((q) => `<button data-grafik="${q.id}" class="${q === p ? "on" : ""}" aria-pressed="${q === p}">${esc(q.name)}</button>`).join("")}</div>` : "";
+    }).join("")}</div>`;
+    const d = dataPos(laporan, p.id).slice(0, 12).reverse();
+    if (!d.length) return pilih + '<div class="card">Belum ada laporan untuk pos ini.</div>';
+    const W = 340, H = 230, ki = 34, ka = 328, atas = 14, bw = 200, akhir = d.at(-1), x = terkini(laporan, p);
+    const maks = Math.ceil(Math.max(batas(p)[2] + 25, ...d.map((r) => r.tma + 20)) / 50) * 50;
+    const t0 = waktu(d[0]), dt = waktu(akhir) - t0;
+    const X = (t) => (dt ? ki + 10 + ((t - t0) / dt) * (ka - ki - 20) : (ki + ka) / 2), Y = (v) => bw - (v / maks) * (bw - atas);
+    const titik = d.map((r) => `${X(waktu(r))},${Y(r.tma)}`).join(" ");
+    const langkah = maks > 500 ? 200 : 50;
+    let g = "";
+    for (let v = 0; v <= maks; v += langkah) g += `<path d="M${ki} ${Y(v)}H${ka}" stroke="#eceaf4"/><text x="${ki - 5}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    batas(p).forEach((v, i) => { g += `<path d="M${ki} ${Y(v)}H${ka}" stroke="${["#c9a200", "#d9480f", "#b42318"][i]}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${ki + 4}" y="${Y(v) - 4}">${NAMA[i + 1]} ${v}</text>`; });
+    const sumbu = (dt ? [0, 0.5, 1] : [0.5]).map((k) => `<text x="${X(t0 + k * dt)}" y="${H - 12}" text-anchor="${!dt || k === 0.5 ? "middle" : k ? "end" : "start"}">${jam(dt ? t0 + k * dt : t0)}</text>`).join("");
+    return pilih + `<div class="card"><h3>${esc(p.name)}</h3><span class="tma">${x.tma} cm</span> ${pil(p, x.tma)} <span class="muted">${tren(x)}</span><br>${umur(p, x)}
+      <svg class="grafik" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Grafik tinggi muka air ${esc(p.name)}">${g}
+      ${d.length > 1 ? `<polygon fill="#3a2394" opacity=".1" points="${X(t0)},${bw} ${titik} ${X(waktu(akhir))},${bw}"/><polyline fill="none" stroke="#3a2394" stroke-width="2" points="${titik}"/>` : ""}
+      ${d.map((r) => `<circle cx="${X(waktu(r))}" cy="${Y(r.tma)}" r="4" fill="#3a2394" stroke="#fff" stroke-width="2"/><circle class="sentuh" tabindex="0" cx="${X(waktu(r))}" cy="${Y(r.tma)}" r="14" fill="transparent" data-info="${tgl(waktu(r))} · ${r.tma} cm · ${calcStatus(r.tma, p)}"/>`).join("")}${sumbu}</svg>
+      <div id="info" aria-live="polite">Sentuh titik untuk melihat detail.</div>
+      <details><summary>Lihat sebagai tabel</summary><table><tr><th>Waktu</th><th>TMA</th><th>Status</th></tr>${[...d].reverse().map((r) => `<tr><td>${tgl(waktu(r))}</td><td>${r.tma} cm</td><td>${calcStatus(r.tma, p)}</td></tr>`).join("")}</table></details></div>`;
+  },
+  Peta() {
+    const tanpa = terlihat().filter((p) => p.lat == null).length;
+    return `<div class="card"><div id="map">Peta memerlukan koneksi internet.</div>${tanpa ? `<p class="muted">${tanpa} pos belum punya koordinat.</p>` : ""}</div>`;
+  },
+  Riwayat() {
+    const ids = new Set(terlihat().map((p) => p.id));
+    return laporan.filter((r) => ids.has(r.posId) || r.uid === user.uid).slice(0, 50).map((r) => itemLaporan(r, false)).join("") || '<div class="card">Belum ada laporan.</div>';
+  },
+  Kelola() {
+    const opsi = (dipilih) => '<option value="">- pilih -</option>' + sungai.map((s) => `<option value="${s.id}" ${s.id === dipilih ? "selected" : ""}>${esc(s.nama)}</option>`).join("");
+    const formPos = (p) => `<form data-form="pos" data-id="${p?.id || ""}">
+      <label>Nama pos<input name="name" required value="${esc(p?.name)}"></label>
+      <label>Sungai<select name="sungaiId" required>${opsi(p?.sungaiId)}</select></label>
+      <label>Mengalir ke<select name="hilirId"><option value="">Tidak ada (paling hilir)</option>${pos.filter((q) => q.id !== p?.id).map((q) => `<option value="${q.id}" ${p?.hilirId === q.id ? "selected" : ""}>${esc(q.name)}</option>`).join("")}</select></label>
+      <div class="row">${["siaga", "waspada", "awas"].map((k, i) => `<label>${NAMA[i + 1]} (cm)<input name="${k}" type="number" min="1" required value="${batas(p)[i]}"></label>`).join("")}</div>
+      <div class="row"><label>Tempuh min (menit)<input name="tempuhMin" type="number" min="1" value="${p?.tempuhMin ?? ""}"></label><label>maks<input name="tempuhMaks" type="number" min="1" value="${p?.tempuhMaks ?? ""}"></label></div>
+      <label>Sumber angka tempuh<select name="tempuhSumber"><option value="warga">Perkiraan warga/petugas</option><option value="riwayat" ${p?.tempuhSumber === "riwayat" ? "selected" : ""}>Dihitung dari riwayat</option></select></label>
+      <div class="row"><label>Lintang<input name="lat" type="number" step="any" min="-90" max="90" value="${p?.lat ?? ""}"></label><label>Bujur<input name="lng" type="number" step="any" min="-180" max="180" value="${p?.lng ?? ""}"></label></div>
+      <button class="btn-primary">Simpan pos</button></form>`;
+    const cek = (dipilih) => pos.map((p) => `<label class="cek"><input type="checkbox" name="posIds" value="${p.id}" ${dipilih.includes(p.id) ? "checked" : ""}>${esc(p.name)}</label>`).join("");
+    return `<div class="card"><h2>Tambah sungai</h2><form data-form="sungai"><input name="nama" required placeholder="Nama sungai"><button class="btn-primary">Simpan</button></form></div>
+      <div class="card"><h2>Wilayah pantau</h2><details><summary>+ Tambah pos baru</summary>${formPos()}</details>
+      ${pos.map((p) => `<details><summary>${esc(p.name)}${p.sungaiId ? "" : " (belum masuk sungai)"}</summary>${formPos(p)}</details>`).join("")}</div>
+      <div class="card"><h2>Tambah pemantau</h2><form data-form="baru"><input name="name" required placeholder="Nama"><input name="email" type="email" required placeholder="Email" autocomplete="off"><input name="password" type="password" minlength="6" required placeholder="Kata sandi awal (min. 6)" autocomplete="new-password">${cek([])}<button class="btn-primary">Buat akun</button></form></div>
+      <div class="card"><h2>Penugasan</h2>${petugas.filter((u) => u.role !== "admin").map((u) => `<details><summary>${esc(u.name || u.id)}${u.aktif === false ? " (nonaktif)" : ""}</summary><form data-form="tugas" data-id="${u.id}">${cek(u.posIds || (u.posId ? [u.posId] : []))}<label class="cek"><input type="checkbox" name="aktif" ${u.aktif === false ? "" : "checked"}>Akun aktif</label><button class="btn-primary">Simpan</button></form></details>`).join("") || '<p class="muted">Belum ada pemantau.</p>'}</div>`;
+  }
+};
 
-    if (el("kpiPos")) el("kpiPos").textContent = posMap.size;
-    if (el("kpiAlert")) el("kpiAlert").textContent = alertCount;
-    renderHeroPos();
+function tampil(tujuan = hal) {
+  if ((tujuan === "Kelola" && !admin()) || (tujuan === "Lapor" && admin())) tujuan = "Beranda";
+  hal = tujuan; sedangIsi = false;
+  el("nav").innerHTML = Object.keys(IKON).filter((k) => k !== (admin() ? "Lapor" : "Kelola"))
+    .map((k) => `<button type="button" data-hal="${k}" class="${k === hal ? "on" : ""}"><b>${IKON[k]}</b>${k}</button>`).join("");
+  el("laporView").classList.toggle("hidden", hal !== "Lapor");
+  if (peta) { peta.remove(); peta = null; }
+  el("halaman").innerHTML = hal === "Lapor" ? "" : halaman[hal]();
+  isiPilihanPos();
+  if (hal === "Peta" && window.L) gambarPeta();
+}
+// data baru masuk: jangan menimpa formulir yang sedang diisi
+function segarkan() {
+  if (!profil) return;
+  isiPilihanPos();
+  if (hal === "Lapor" || (hal === "Kelola" && sedangIsi)) return;
+  tampil();
+}
+function isiPilihanPos() {
+  const s = el("posSelect"), lama = s.value;
+  s.innerHTML = admin() ? "" : posSaya().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  if ([...s.options].some((o) => o.value === lama)) s.value = lama;
+}
+function gambarPeta() {
+  const a = terlihat().filter((p) => p.lat != null && p.lng != null);
+  el("map").textContent = "";
+  peta = L.map("map").setView(a[0] ? [a[0].lat, a[0].lng] : [-2.5, 118], a[0] ? 11 : 4);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap" }).addTo(peta);
+  a.forEach((p) => {
+    const x = terkini(laporan, p);
+    L.circleMarker([p.lat, p.lng], { radius: 10, fillOpacity: 0.85, color: x ? ["#1a8f45", "#c9a200", "#d9480f", "#b42318"][tingkat(p, x.tma)] : "#777" })
+      .bindPopup(esc(p.name) + (x ? `: ${x.tma} cm` : "")).addTo(peta);
   });
-  unsubs.push(unsub);
 }
 
-function renderHeroPos() {
-  const select = el("posSelect");
-  if (!select || !el("heroTma")) return;
-  const pos = posMap.get(select.value);
-  if (!pos) return;
-  const status = pos.latestStatus || "AMAN";
-  el("heroTma").textContent = pos.latestTma ?? 0;
-  el("heroRain").textContent = pos.latestRain ?? 0;
-  el("heroTime").textContent = pos.updatedAt?.toDate
-    ? pos.updatedAt.toDate().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB"
-    : "-";
-  el("heroBadge").textContent = status;
-  el("heroBadge").className = `pill ${status}`;
-}
-
-el("posSelect").addEventListener("change", renderHeroPos);
-
-function startPemantauListeners() {
-  const q = query(
-    collection(db, "laporan_banjir"),
-    where("uid", "==", currentUser.uid),
-    orderBy("createdAt", "desc"),
-    limit(10)
-  );
-  const unsub = onSnapshot(q, (snap) => {
-    const rows = [];
-    snap.forEach((d) => rows.push({ id: d.id, ...d.data() }));
-    el("myHistory").innerHTML = rows.length
-      ? rows.map((r) => `
-          <div class="item">
-            <div>
-              <strong>${r.posName || r.posId}</strong> • TMA ${r.tma} cm (${r.rain || 0} mm)
-              <div class="muted">${r.condition || "-"} • ${r.note || ""}</div>
-            </div>
-            <span class="badge" style="background:#e2e8f0;color:#0f172a;">${r.statusVerifikasi}</span>
-          </div>`).join("")
-      : `<p class="muted">Belum ada laporan.</p>`;
-  });
-  unsubs.push(unsub);
+/* ---------- LAPORAN ---------- */
+// Kompres foto ke JPEG kecil agar muat aman di dokumen Firestore (tanpa Storage)
+async function fileToCompactDataUrl(file, maxWidth = 640, quality = 0.55) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxWidth / bitmap.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  let dataUrl = canvas.toDataURL("image/jpeg", quality);
+  if (dataUrl.length > 200000) dataUrl = canvas.toDataURL("image/jpeg", 0.35);
+  if (dataUrl.length > 650000) throw new Error("Ukuran foto masih terlalu besar setelah dikompres. Coba foto ulang.");
+  return dataUrl;
 }
 
 el("laporanForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const posId = el("posSelect").value;
-  const pos = posMap.get(posId);
-  const tma = Number(el("inpTma").value);
-  const rain = Number(el("inpRain").value || 0);
-  const statusAuto = calcStatus(tma, pos);
-
-  el("formMsg").textContent = "Mengirim laporan ke SIGAB...";
+  const tombol = e.submitter, p = cari(el("posSelect").value);
+  if (!p?.sungaiId) { el("formMsg").textContent = "Pos belum diatur admin (belum masuk sungai)."; return; }
+  const diamati = Timestamp.now(), tma = Number(el("inpTma").value);
+  if (tombol) tombol.disabled = true;
+  el("formMsg").textContent = "Menyiapkan laporan...";
   try {
-    let photoDataUrl = "";
     const file = el("inpPhoto").files[0];
-    if (file) {
-      photoDataUrl = await fileToCompactDataUrl(file);
-    }
-
-    await addDoc(collection(db, "laporan_banjir"), {
-      uid: currentUser.uid,
-      reporterName: currentProfile.name || currentUser.email,
-      posId,
-      posName: pos?.name || posId,
-      tma,
-      rain,
-      condition: el("inpCondition").value,
-      note: el("inpNote").value.trim(),
-      photoDataUrl,
-      statusAuto,
-      statusVerifikasi: "pending",
-      createdAt: serverTimestamp()
+    const gambar = file ? await fileToCompactDataUrl(file) : "";
+    const ref = doc(collection(db, "laporan_banjir"));
+    const batch = writeBatch(db);
+    batch.set(ref, {
+      uid: user.uid, reporterName: profil.name || user.email,
+      posId: p.id, posName: p.name, sungaiId: p.sungaiId,
+      tma, rain: Number(el("inpRain").value || 0),
+      condition: el("inpCondition").value, note: el("inpNote").value.trim(),
+      adaFoto: !!gambar, statusAuto: calcStatus(tma, p), statusVerifikasi: "pending",
+      waktuAmati: diamati, createdAt: serverTimestamp()
     });
-
-    el("inpNote").value = "";
-    el("inpPhoto").value = "";
-    el("formMsg").textContent = `Terkirim (Status otomatis: ${statusAuto}, menunggu verifikasi admin).`;
+    // foto dipisah agar daftar laporan tetap ringan
+    if (gambar) batch.set(doc(db, "foto_laporan", ref.id), { uid: user.uid, sungaiId: p.sungaiId, data: gambar });
+    el("formMsg").textContent = "Tersimpan di ponsel, menunggu terkirim...";
+    batch.commit().then(
+      () => { el("formMsg").textContent = `Terkirim (status otomatis: ${calcStatus(tma, p)}).`; },
+      (err) => { el("formMsg").textContent = "Gagal kirim: " + err.message; }
+    );
+    el("inpTma").value = ""; el("inpNote").value = ""; el("inpPhoto").value = "";
   } catch (err) {
     el("formMsg").textContent = "Gagal kirim: " + err.message;
   }
+  if (tombol) tombol.disabled = false;
 });
 
-function startAdminListeners() {
-  const q = query(collection(db, "laporan_banjir"), orderBy("createdAt", "desc"), limit(100));
-  const unsub = onSnapshot(q, (snap) => {
-    latestReports = [];
-    snap.forEach((d) => latestReports.push({ id: d.id, ...d.data() }));
+/* ---------- AKSI ---------- */
+["pointerover", "click", "focusin"].forEach((n) => document.addEventListener(n, (e) => {
+  const info = e.target.dataset?.info;
+  if (info && el("info")) el("info").textContent = info;
+}));
 
-    const pending = latestReports.filter((r) => r.statusVerifikasi === "pending");
-    el("kpiPending").textContent = pending.length;
-    el("kpiTotal").textContent = latestReports.length;
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button");
+  if (!b || !profil) return;
+  const d = b.dataset;
+  try {
+    if (d.hal) tampil(d.hal);
+    else if (d.lapor) { tampil("Lapor"); el("posSelect").value = d.lapor; }
+    else if (d.grafik) { grafikPos = d.grafik; tampil("Grafik"); }
+    else if (d.foto) {
+      const s = await getDoc(doc(db, "foto_laporan", d.foto));
+      if (s.exists()) { foto.set(d.foto, s.data().data); tampil(); }
+    } else if ("csv" in d) eksporCsv();
+    else if (d.act) {
+      const r = laporan.find((x) => x.id === d.id);
+      await updateDoc(doc(db, "laporan_banjir", r.id), { statusVerifikasi: d.act, verifiedBy: user.uid, verifiedAt: serverTimestamp() });
+      const p = cari(r.posId);
+      // ringkasan di dokumen pos, hanya jika laporan ini lebih baru
+      if (d.act === "approved" && p && waktu(r) >= (p.updatedAt?.toMillis?.() || 0)) {
+        await updateDoc(doc(db, "pos_pantau", p.id), { latestTma: r.tma, latestRain: r.rain || 0, latestStatus: calcStatus(r.tma, p), updatedAt: Timestamp.fromMillis(waktu(r)) });
+      }
+    }
+  } catch (err) { galat(err); }
+});
 
-    el("verifyQueue").innerHTML = pending.length
-      ? pending.map((r) => `
-          <div class="item">
-            <div style="display:flex;gap:10px;align-items:center;">
-              ${r.photoDataUrl ? `<img class="thumb" src="${r.photoDataUrl}" alt="foto pos" />` : ""}
-              <div>
-                <strong>${r.posName || r.posId}</strong>
-                <div class="muted">TMA ${r.tma} cm • ${r.statusAuto} • ${r.reporterName || ""}</div>
-                <div class="muted">${r.note || ""}</div>
-                <div class="actions">
-                  <button class="btn-ok" data-act="approved" data-id="${r.id}" data-pos="${r.posId}" data-tma="${r.tma}" data-rain="${r.rain || 0}">Setujui</button>
-                  <button class="btn-warn" data-act="revision" data-id="${r.id}">Revisi</button>
-                </div>
-              </div>
-            </div>
-          </div>`).join("")
-      : `<p class="muted">Tidak ada antrean pending.</p>`;
-  });
-  unsubs.push(unsub);
+document.addEventListener("input", (e) => { if (e.target.closest("#halaman form")) sedangIsi = true; });
+
+document.addEventListener("submit", async (e) => {
+  const f = e.target;
+  if (!f.dataset.form) return;
+  e.preventDefault();
+  const tombol = e.submitter, data = new FormData(f), v = (k) => String(data.get(k) ?? "").trim();
+  if (tombol) tombol.disabled = true;
+  try {
+    if (f.dataset.form === "sungai") await addDoc(collection(db, "sungai"), { nama: v("nama") });
+    if (f.dataset.form === "pos") await simpanPos(f.dataset.id, v);
+    if (f.dataset.form === "baru") await buatPemantau(v, data.getAll("posIds"));
+    if (f.dataset.form === "tugas") {
+      const posIds = data.getAll("posIds");
+      await updateDoc(doc(db, "users", f.dataset.id), { posIds, sungaiIds: aksesSungai(pos, posIds), aktif: data.has("aktif") });
+    }
+    el("galat").classList.add("hidden");
+    f.reset(); tampil();
+  } catch (err) { galat(err); }
+  if (tombol) tombol.disabled = false;
+});
+
+async function simpanPos(id, v) {
+  const angka = (k) => (v(k) === "" ? null : Number(v(k)));
+  const ref = id ? doc(db, "pos_pantau", id) : doc(collection(db, "pos_pantau"));
+  const p = {
+    name: v("name"), sungaiId: v("sungaiId"), hilirId: v("hilirId") || null,
+    siaga: angka("siaga"), waspada: angka("waspada"), awas: angka("awas"),
+    tempuhMin: angka("tempuhMin"), tempuhMaks: angka("tempuhMaks"), tempuhSumber: v("tempuhSumber"),
+    lat: angka("lat"), lng: angka("lng")
+  };
+  if (!(p.siaga < p.waspada && p.waspada < p.awas)) throw new Error("Batas harus berurutan: Siaga < Waspada < Awas.");
+  if ((p.tempuhMin || p.tempuhMaks) && !(p.tempuhMin > 0 && p.tempuhMaks >= p.tempuhMin)) throw new Error("Isi kedua waktu tempuh, maks tidak boleh lebih kecil dari min.");
+  const lewat = new Set();
+  for (let q = cari(p.hilirId); q && !lewat.has(q.id); q = cari(q.hilirId)) {
+    if (q.id === ref.id) throw new Error("Aliran tidak boleh berputar kembali ke pos ini.");
+    lewat.add(q.id);
+  }
+  const lama = cari(ref.id);
+  await setDoc(ref, p, { merge: true });
+  // data lama ikut diberi sungaiId supaya bisa dibaca pemantau
+  if (id && lama?.sungaiId !== p.sungaiId) {
+    const snap = await getDocs(query(collection(db, "laporan_banjir"), where("posId", "==", id)));
+    const semua = isi(snap);
+    for (let i = 0; i < semua.length; i += 200) {
+      const batch = writeBatch(db);
+      semua.slice(i, i + 200).forEach((r) => {
+        batch.update(doc(db, "laporan_banjir", r.id), { sungaiId: p.sungaiId });
+        if (r.adaFoto) batch.update(doc(db, "foto_laporan", r.id), { sungaiId: p.sungaiId });
+      });
+      await batch.commit();
+    }
+  }
+  // hitung ulang akses semua pemantau
+  const baru = [...pos.filter((q) => q.id !== ref.id), { ...lama, ...p, id: ref.id }];
+  for (const u of petugas.filter((x) => x.role !== "admin")) {
+    const posIds = u.posIds || (u.posId ? [u.posId] : []);
+    await updateDoc(doc(db, "users", u.id), { posIds, sungaiIds: aksesSungai(baru, posIds) });
+  }
 }
 
-el("verifyQueue").addEventListener("click", async (e) => {
-  const btn = e.target.closest("button[data-act]");
-  if (!btn) return;
-  const { act, id, pos, tma, rain } = btn.dataset;
-
-  await updateDoc(doc(db, "laporan_banjir", id), {
-    statusVerifikasi: act,
-    verifiedBy: currentUser.uid,
-    verifiedAt: serverTimestamp()
-  });
-
-  if (act === "approved" && pos) {
-    const posData = posMap.get(pos);
-    const numTma = Number(tma);
-    await updateDoc(doc(db, "pos_pantau", pos), {
-      latestTma: numTma,
-      latestRain: Number(rain),
-      latestStatus: calcStatus(numTma, posData),
-      updatedAt: serverTimestamp()
-    });
+// Aplikasi Firebase kedua, supaya admin tidak ikut keluar saat membuat akun (paket Spark)
+let kedua = null;
+async function buatPemantau(v, posIds) {
+  kedua ||= getAuth(initializeApp(firebaseConfig, "pembuat-akun"));
+  await setPersistence(kedua, inMemoryPersistence);
+  const { user: u } = await createUserWithEmailAndPassword(kedua, v("email"), v("password"));
+  try {
+    await setDoc(doc(db, "users", u.uid), { name: v("name"), email: v("email"), role: "pemantau", posIds, sungaiIds: aksesSungai(pos, posIds), aktif: true });
+  } catch (err) {
+    await u.delete();
+    throw err;
+  } finally {
+    await signOut(kedua);
   }
-});
+}
 
-el("btnExportCsv").addEventListener("click", () => {
-  const header = ["id", "pos", "tma_cm", "hujan_mm", "kondisi", "status_auto", "verifikasi", "pelapor"];
-  const lines = [header.join(",")];
-  latestReports.forEach((r) => {
-    lines.push([
-      r.id,
-      `"${(r.posName || r.posId || "").replace(/"/g, '""')}"`,
-      r.tma ?? "",
-      r.rain ?? "",
-      `"${(r.condition || "").replace(/"/g, '""')}"`,
-      r.statusAuto ?? "",
-      r.statusVerifikasi ?? "",
-      `"${(r.reporterName || "").replace(/"/g, '""')}"`
-    ].join(","));
-  });
-  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
+function eksporCsv() {
+  // awalan ' mencegah teks dijalankan sebagai rumus di Excel
+  const kutip = (s) => { let t = String(s ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+  const baris = [["id", "waktu", "pos", "tma_cm", "hujan_mm", "kondisi", "status_auto", "verifikasi", "pelapor", "catatan"].join(",")];
+  laporan.forEach((r) => baris.push([r.id, new Date(waktu(r)).toISOString(), kutip(r.posName || r.posId), r.tma ?? "", r.rain ?? "", kutip(r.condition), r.statusAuto ?? "", r.statusVerifikasi ?? "", kutip(r.reporterName), kutip(r.note)].join(",")));
+  const url = URL.createObjectURL(new Blob([baris.join("\n")], { type: "text/csv;charset=utf-8;" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = `sigab-rekap-banjir-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
-});
+}
