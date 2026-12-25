@@ -3,7 +3,8 @@ import { NAMA, batas, tingkat, calcStatus, waktu, dataPos, terkini, tren, pering
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
-  createUserWithEmailAndPassword, setPersistence, inMemoryPersistence
+  createUserWithEmailAndPassword, setPersistence, inMemoryPersistence,
+  browserLocalPersistence, browserSessionPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, doc, getDoc, setDoc, collection, query, where, orderBy, limit,
@@ -44,15 +45,44 @@ function galat(err) {
 }
 
 /* ---------- LOGIN ---------- */
+el("tahun").textContent = new Date().getFullYear();
+// "Ingat saya": hanya email yang disimpan, kata sandi tidak pernah
+const KUNCI_EMAIL = "sigab-email";
+try {
+  const email = localStorage.getItem(KUNCI_EMAIL);
+  if (email) { el("loginEmail").value = email; el("ingatSaya").checked = true; }
+} catch {}
+
+el("btnLihat").addEventListener("click", () => {
+  const lihat = el("loginPassword").type === "password";
+  el("loginPassword").type = lihat ? "text" : "password";
+  el("btnLihat").textContent = lihat ? "Tutup" : "Lihat";
+  el("btnLihat").setAttribute("aria-pressed", lihat);
+});
+
+function pesanLogin(err) {
+  if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(err.code)) return "Email atau kata sandi salah.";
+  if (/too-many-requests/.test(err.code)) return "Terlalu banyak percobaan. Coba lagi beberapa saat.";
+  if (/network-request-failed/.test(err.code)) return "Tidak ada koneksi internet.";
+  return "Login gagal: " + err.message;
+}
+
 el("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  el("loginMsg").textContent = "Memverifikasi akun SIGAB...";
+  const ingat = el("ingatSaya").checked, email = el("loginEmail").value.trim();
+  el("btnMasuk").disabled = true;
+  el("loginMsg").textContent = "Memverifikasi akun...";
   try {
-    await signInWithEmailAndPassword(auth, el("loginEmail").value.trim(), el("loginPassword").value);
+    // tidak dicentang: sesi berakhir saat browser/tab ditutup
+    await setPersistence(auth, ingat ? browserLocalPersistence : browserSessionPersistence);
+    await signInWithEmailAndPassword(auth, email, el("loginPassword").value);
+    try { ingat ? localStorage.setItem(KUNCI_EMAIL, email) : localStorage.removeItem(KUNCI_EMAIL); } catch {}
+    el("loginPassword").value = "";
     el("loginMsg").textContent = "";
   } catch (err) {
-    el("loginMsg").textContent = "Login gagal: " + err.message;
+    el("loginMsg").textContent = pesanLogin(err);
   }
+  el("btnMasuk").disabled = false;
 });
 el("btnLogout").addEventListener("click", () => signOut(auth));
 
@@ -70,7 +100,8 @@ function bersihkan() {
 function tampilLogin(pesan = "") {
   ["halaman", "laporView", "nav", "roleBadge", "btnLogout", "galat"].forEach((i) => el(i).classList.add("hidden"));
   el("loginView").classList.remove("hidden");
-  el("subTitle").textContent = "Sistem Siaga & Pemantau Banjir";
+  document.body.classList.add("di-login");
+  el("subTitle").textContent = "Sistem Informasi Siaga Banjir SDABMBK";
   el("loginMsg").textContent = pesan;
 }
 
@@ -89,6 +120,7 @@ onAuthStateChanged(auth, async (u) => {
     return tampilLogin("Gagal memuat profil: " + err.message);
   }
   el("loginView").classList.add("hidden");
+  document.body.classList.remove("di-login");
   ["nav", "roleBadge", "btnLogout", "halaman"].forEach((i) => el(i).classList.remove("hidden"));
   el("roleBadge").textContent = profil.role;
   el("subTitle").textContent = profil.name || u.email;
