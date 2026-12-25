@@ -43,3 +43,26 @@ summary{cursor:pointer;font-weight:800;padding:6px 0}
 img.foto{max-width:100%;border-radius:10px;margin-top:6px;display:block}
 #map{height:380px;border-radius:12px}
 #halaman>.judul:first-child{color:#fff;margin-top:0}
+
+/* ---------- LOGIN ---------- */
+/* --l = lebar gambar latar (rasio 756 x 1344) */
+body.di-login{--l:min(100vw,max(350px,min(56.25vh,460px)));--t:max(calc(var(--l) * 1.7778),100vh);min-height:100vh;min-height:100dvh;background:#eef4f8}
+body.di-login .topbar{display:none}
+body.di-login .container{position:relative;width:var(--l);max-width:none;min-height:100vh;min-height:100dvh;margin:0 auto;
+  padding:calc(var(--t) * .495) 22px 16px;background:#eef4f8 url(./bg-login.jpg) center top/auto var(--t) no-repeat}
+.logo-instansi{display:flex;align-items:center;gap:8px;position:absolute;top:12px;left:12px}
+.logo-instansi img{height:34px;width:auto;max-width:80px;object-fit:contain}
+.kartu-login{border-radius:20px;padding:16px 18px 12px;margin:0;background:#fffffff2;box-shadow:0 12px 34px #0b356433}
+.kartu-login label{margin-top:8px;font-weight:800;color:#0b3564;font-size:12px}
+.kartu-login label:first-child{margin-top:0}
+.kartu-login input[type=email],.sandi input{height:42px;background:#f5f9fc;border-color:#c5d8e8}
+.kartu-login input:focus-visible{outline:3px solid #0b57c455;border-color:#0b57c4}
+.sandi{position:relative}.sandi input{padding-right:70px}
+.sandi button{position:absolute;right:3px;top:5px;height:38px;padding:0 12px;background:none;color:#0b57c4;font-size:13px}
+.kartu-login label.ingat{display:flex;align-items:center;gap:8px;font-weight:400;font-size:13px;cursor:pointer}
+.ingat input{width:17px;height:17px;margin:0;accent-color:#0b57c4}
+.kartu-login .btn-primary{height:44px;padding:0;margin-top:10px;font-size:16px;background:#0b57c4;color:#fff}
+.kartu-login button:disabled{opacity:.6;cursor:wait}
+.kartu-login .kredit,.kartu-login .bantuan{text-align:center;color:#4a6078;font-size:11px;margin:8px 0 0}
+.kartu-login .bantuan{margin-top:0}
+#loginMsg{color:#b42318;font-size:12px;text-align:center;margin:6px 0 0}#loginMsg:empty{margin:0}
