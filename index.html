@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body class="di-login">
   <header class="topbar">
     <div class="atas">
-      <div><h1>🌊 SIGAB</h1><small id="subTitle">Sistem Siaga & Pemantau Banjir</small></div>
+      <div><h1>🌊 SIGAB</h1><small id="subTitle">Sistem Informasi Siaga Banjir SDABMBK</small></div>
       <div class="kanan">
         <span id="roleBadge" class="badge hidden">-</span>
         <button id="btnLogout" class="btn-ghost hidden" type="button">Keluar</button>
@@ -22,16 +22,27 @@
   </header>
 
   <main class="container">
-    <section id="loginView" class="card">
-      <h2>Login Petugas SIGAB (Admin / Pemantau)</h2>
-      <form id="loginForm">
-        <label for="loginEmail">Email</label>
-        <input id="loginEmail" type="email" required placeholder="nama@instansi.go.id" />
-        <label for="loginPassword">Password</label>
-        <input id="loginPassword" type="password" required placeholder="••••••••" />
-        <button class="btn-primary" type="submit">Masuk ke SIGAB</button>
-      </form>
-      <p id="loginMsg" class="muted" role="status"></p>
+    <section id="loginView" aria-label="Login SIGAB, Sistem Informasi Siaga Banjir SDABMBK">
+      <div class="logo-instansi">
+        <img src="./logo-1.png" data-cadangan="1AGN-9dFrfQiWeA3x4QTFWFwBPTAilOZ1" alt="Logo instansi" />
+        <img src="./logo-2.png" data-cadangan="1ZWLMof7SMdjYpvz5KdTlRjs7FqKGKx3_" alt="Logo kedua" />
+      </div>
+      <div class="card kartu-login">
+        <form id="loginForm">
+          <label for="loginEmail">Email</label>
+          <input id="loginEmail" name="email" type="email" autocomplete="username" required placeholder="nama@instansi.go.id" />
+          <label for="loginPassword">Kata sandi</label>
+          <div class="sandi">
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" required placeholder="Masukkan kata sandi" />
+            <button id="btnLihat" type="button" aria-pressed="false">Lihat</button>
+          </div>
+          <label class="ingat"><input id="ingatSaya" type="checkbox" /> Ingat saya</label>
+          <button id="btnMasuk" class="btn-primary" type="submit">Masuk</button>
+        </form>
+        <p class="kredit"><span id="tahun">2026</span> - Opatek DSDA BMBK</p>
+        <p class="bantuan">Lupa kata sandi? Hubungi admin.</p>
+        <p id="loginMsg" role="status"></p>
+      </div>
     </section>
 
     <p id="galat" class="card awas-box hidden" role="alert"></p>
