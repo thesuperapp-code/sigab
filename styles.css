@@ -73,3 +73,55 @@ body.di-login .container{position:relative;width:var(--l);max-width:none;min-hei
 #capLayar{position:absolute;left:6px;bottom:6px;max-width:85%;max-height:55%;overflow:hidden;padding:6px 8px;background:#ffffffa6;color:#000;font:14px/1.3 Arial,Helvetica,sans-serif;white-space:pre-line;overflow-wrap:anywhere}
 .kendali{padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:#111}
 .kendali input{margin:0 0 8px}.kendali .row button{height:48px}
+
+/* ---------- BERANDA ---------- */
+.s-AMAN{--st:#1a8f45}.s-SIAGA{--st:#c9a200}.s-WASPADA{--st:#d9480f}.s-AWAS{--st:#b42318}.s-KOSONG{--st:#9a96b0}
+
+.beranda .card{border:1px solid var(--line);box-shadow:0 1px 2px #1b12450a,0 8px 24px #1b12450d}
+.beranda h2.judul{display:flex;align-items:center;gap:8px;margin:24px 4px 10px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.beranda h2.judul em{font-style:normal;font-weight:400;letter-spacing:0;text-transform:none}
+.beranda h2.judul::after{content:"";flex:1;height:1px;background:#d9d4ee;order:1}
+.beranda .hitung{background:var(--u);color:#fff;border-radius:999px;padding:1px 8px;letter-spacing:0;order:0}
+.beranda h2.judul em{order:0}
+
+/* ringkasan */
+.hero{position:relative;overflow:hidden;color:#fff;border-radius:22px;padding:18px 18px 14px;background:linear-gradient(145deg,#2a1872,#160d42);border:1px solid #ffffff1f;box-shadow:0 14px 34px #1b124540}
+.hero::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--st)}
+.hero-atas{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#c9c2ee}
+.hero-label{display:block;margin-top:16px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#c9c2ee}
+.hero strong{display:flex;align-items:center;gap:10px;font-size:32px;line-height:1.2;letter-spacing:.02em}
+.hero strong::before{content:"";width:12px;height:12px;flex:none;border-radius:50%;background:var(--st);box-shadow:0 0 0 5px #ffffff1f}
+.hero p{margin:4px 0 14px;font-size:13px;color:#ded9f7}
+.hero-angka{display:flex;border-top:1px solid #ffffff24;padding-top:12px}
+.hero-angka div{flex:1;min-width:0;padding:0 8px;border-left:1px solid #ffffff24;text-align:center}
+.hero-angka div:first-child{border-left:0}
+.hero-angka b{display:block;font-size:24px;color:var(--k)}
+.hero-angka span{display:block;font-size:11px;line-height:1.3;color:#c9c2ee}
+
+/* peringatan dan antrean */
+.beranda .awas-box{border-left:5px solid #d9480f;background:#fff6f0;line-height:1.5}
+.beranda .tenang{color:var(--muted);font-size:13px;line-height:1.5;background:#fbfaff}
+.beranda .btn-ok,.beranda .btn-warn{padding:8px 16px;font-size:13px}
+.beranda .btn-csv{width:100%;background:#fff;border:1px solid #cfc9e8;font-size:13px}
+
+/* pos saya */
+.pos-saya{display:flex;gap:14px;align-items:center;border-top:4px solid var(--st)!important}
+.angka{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-bottom:2px}
+.angka b{font-size:36px;line-height:1.1;color:var(--u)}
+.angka>span:not(.pill):not(.muted){margin-left:-4px;color:var(--muted);font-weight:800}
+.btn-lapor{flex:1;background:var(--u);color:#fff}
+
+/* alur sungai */
+.beranda .alur{padding:16px 16px 4px}
+.titik{position:relative;padding:0 0 16px 26px}
+.titik::before{content:"";position:absolute;left:1px;top:4px;width:12px;height:12px;border-radius:50%;background:var(--st);box-shadow:0 0 0 3px #fff,0 0 0 4px var(--st);z-index:1}
+.titik::after{content:"";position:absolute;left:6px;top:20px;bottom:-4px;width:2px;background:#ddd8f0}
+.titik:last-child::after{display:none}
+.kepala{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.kepala h3{font-size:15px;min-width:0}
+.tinggi{font-size:22px;line-height:1;color:var(--u);white-space:nowrap}
+.tinggi small{font-size:12px;color:var(--muted)}
+.tanda{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:999px;background:#fff1c2;color:#6b4e00;font-size:11px;vertical-align:middle}
+.tempuh{margin-top:8px;padding:5px 10px;border-radius:8px;background:var(--bg);color:var(--muted);font-size:12px}
+
+button:focus-visible{outline:3px solid #0b57c466;outline-offset:2px}
