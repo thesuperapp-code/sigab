@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/400.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/800.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body class="di-login">
   <header class="topbar">
@@ -55,8 +55,12 @@
         </div>
         <label for="inpCondition">Kondisi Lapangan</label>
         <select id="inpCondition"><option>Normal</option><option>Meluap</option><option>Surut</option></select>
-        <label for="inpPhoto">Foto dari kamera</label>
-        <input id="inpPhoto" type="file" accept="image/*" capture="environment" />
+        <button id="btnKamera" class="btn-ghost btn-lebar" type="button">📷 Buka kamera</button>
+        <div id="kameraBiasa" class="hidden">
+          <label for="inpPhoto">Foto dari kamera</label>
+          <input id="inpPhoto" type="file" accept="image/*" capture="environment" />
+        </div>
+        <img id="pratinjauFoto" class="foto hidden" alt="Pratinjau foto dengan cap" />
         <label for="inpNote">Catatan</label>
         <textarea id="inpNote" rows="2" maxlength="500" placeholder="Contoh: sampah menumpuk di jembatan"></textarea>
         <small class="muted">Jam terisi otomatis saat tombol kirim ditekan.</small>
@@ -66,7 +70,15 @@
     </section>
   </main>
 
+  <div id="kamera" class="hidden" role="dialog" aria-label="Kamera laporan">
+    <div class="layar"><video id="video" playsinline muted></video><div id="capLayar"></div></div>
+    <div class="kendali">
+      <input id="catatanKamera" maxlength="500" placeholder="Ketik catatan di foto..." aria-label="Catatan foto" />
+      <div class="row"><button id="btnTutupKamera" class="btn-ghost" type="button">Batal</button><button id="btnJepret" class="btn-ok" type="button">📸 Jepret</button></div>
+    </div>
+  </div>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script type="module" src="./app.js?v=3"></script>
+  <script type="module" src="./app.js?v=6"></script>
 </body>
 </html>
