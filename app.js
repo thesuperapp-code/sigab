@@ -166,10 +166,11 @@ const IKON = { Beranda: "🏠", Lapor: "📝", Grafik: "📈", Peta: "🗺️", 
 function pil(p, tma) {
   return tma == null ? '<span class="pill KOSONG">Belum ada data</span>' : `<span class="pill ${calcStatus(tma, p)}">${calcStatus(tma, p)}</span>`;
 }
+const menitLalu = (x) => Math.max(0, Math.round((Date.now() - x.waktu) / 60000));
+const basi = (p, x) => menitLalu(x) > (tingkat(p, x.tma) ? 15 : 60);
 function umur(p, x) {
   if (!x) return "";
-  const m = Math.max(0, Math.round((Date.now() - x.waktu) / 60000));
-  const telat = m > (tingkat(p, x.tma) ? 15 : 60);
+  const m = menitLalu(x), telat = basi(p, x);
   return `<span class="${telat ? "telat" : "muted"}">${tgl(x.waktu)}, ${m} menit lalu${telat ? " · laporan terlambat" : ""}${x.oleh ? " · " + esc(x.oleh) : ""}${x.cek ? "" : " · belum diverifikasi"}</span>`;
 }
 function teksAwas(h) {
@@ -189,19 +190,43 @@ function papan(p, x) {
   for (let i = 0; i < 6; i++) w += "q5 -4 10 0t10 0";
   return `<svg class="papan" viewBox="0 0 62 125" role="img" aria-label="Papan duga ${t} cm"><rect x="24" y="3" width="18" height="118" fill="#fff6cf" stroke="#3a2394"/>${g}${x ? `<g class="naik"><g transform="translate(0 ${120 - (t / maks) * 115})" opacity=".55"><path class="ombak" d="${w}V130H-20Z" fill="#0f8fcf"/></g></g>` : ""}</svg>`;
 }
+const kelas = (p, x) => (x ? calcStatus(x.tma, p) : "KOSONG");
 function kartu(p) {
   const x = terkini(laporan, p);
-  return `<div class="card baris">${papan(p, x)}<div class="isi"><h3>${esc(p.name)}</h3>${x ? `<span class="tma">${x.tma} cm</span> ` : ""}${pil(p, x?.tma)} <span class="muted">${x ? tren(x) : ""}</span><br>${umur(p, x)}
-    <div class="actions"><button class="btn-ok" data-lapor="${p.id}">Lapor</button></div></div></div>`;
+  return `<div class="card pos-saya s-${kelas(p, x)}">${papan(p, x)}<div class="isi"><h3>${esc(p.name)}</h3>
+    <div class="angka">${x ? `<b>${x.tma}</b><span>cm</span>` : ""}${pil(p, x?.tma)}<span class="muted">${x ? tren(x) : ""}</span></div>${umur(p, x)}
+    <div class="actions"><button class="btn-lapor" data-lapor="${p.id}">Lapor kondisi</button></div></div></div>`;
 }
 function aliran(daftar) {
+  if (!daftar.length) return "";
   const saya = new Set(posSaya().map((p) => p.id));
   // urutkan dari hulu: makin banyak pos di hulunya, makin ke hilir
-  return [...daftar].sort((a, b) => diHulu(pos, a.id).length - diHulu(pos, b.id).length).map((p) => {
+  return '<div class="card alur">' + [...daftar].sort((a, b) => diHulu(pos, a.id).length - diHulu(pos, b.id).length).map((p) => {
     const x = terkini(laporan, p), n = cari(p.hilirId);
-    return `<div class="card"><h3>${esc(p.name)} ${!admin() && saya.has(p.id) ? '<span class="muted">(pos Anda)</span>' : ""}</h3>${pil(p, x?.tma)} ${x ? `<b>${x.tma} cm</b> ${tren(x)}` : ""}<br>${umur(p, x)}</div>` +
-      (n ? `<div class="panah">↓ ke ${esc(n.name)}: ${p.tempuhMin > 0 ? `${p.tempuhMin}–${p.tempuhMaks} menit` : "waktu tempuh belum diketahui"}</div>` : "");
-  }).join("");
+    return `<div class="titik s-${kelas(p, x)}"><div class="kepala"><h3>${esc(p.name)} ${!admin() && saya.has(p.id) ? '<span class="tanda">Pos Anda</span>' : ""}</h3>${x ? `<b class="tinggi">${x.tma}<small> cm</small></b>` : ""}</div>
+      <div>${pil(p, x?.tma)} <span class="muted">${x ? tren(x) : ""}</span></div>${umur(p, x)}` +
+      (n ? `<div class="tempuh">↓ ke ${esc(n.name)}: ${p.tempuhMin > 0 ? `${p.tempuhMin}–${p.tempuhMaks} menit` : "waktu tempuh belum diketahui"}</div>` : "") + "</div>";
+  }).join("") + "</div>";
+}
+
+// kartu ringkasan paling atas: status tertinggi + angka penting
+function ringkasan(daftar, hulu, angka) {
+  const data = daftar.map((p) => ({ p, x: terkini(laporan, p) }));
+  const semua = [...data.filter((d) => d.x), ...hulu];
+  const level = Math.max(0, ...semua.map((d) => tingkat(d.p, d.x.tma)));
+  const puncak = semua.find((d) => tingkat(d.p, d.x.tma) === level);
+  // "Aman" hanya boleh tampil bila semua pos punya laporan yang masih baru
+  const lengkap = data.length && data.every((d) => d.x && !basi(d.p, d.x));
+  const status = level ? calcStatus(puncak.x.tma, puncak.p) : lengkap ? "AMAN" : "KOSONG";
+  const judul = status === "KOSONG" ? "BELUM LENGKAP" : status;
+  const ket = level ? (lengkap ? "Ada pos di atas batas normal." : "Ada pos di atas batas normal, sebagian data belum baru.")
+    : lengkap ? "Semua laporan terakhir di bawah batas Siaga." : "Ada pos tanpa laporan terbaru.";
+  const kini = new Date(), j = kini.getHours();
+  const salam = j < 11 ? "Selamat pagi" : j < 15 ? "Selamat siang" : j < 18 ? "Selamat sore" : "Selamat malam";
+  return `<section class="hero s-${status}">
+    <div class="hero-atas"><span>${salam}</span><span>${kini.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}</span></div>
+    <span class="hero-label">Status tertinggi saat ini</span><strong>${judul}</strong><p>${ket}</p>
+    <div class="hero-angka">${angka.map(([n, v]) => `<div><b>${v}</b><span>${n}</span></div>`).join("")}</div></section>`;
 }
 
 function itemLaporan(r, aksi) {
@@ -217,21 +242,22 @@ function itemLaporan(r, aksi) {
 const halaman = {
   Beranda() {
     const saya = posSaya();
-    const awas = saya.flatMap((p) => peringatan(pos, laporan, p.id).map((h) => `<div class="card awas-box"><span class="muted">Untuk ${esc(p.name)}</span><br>${teksAwas(h)}</div>`)).join("");
-    let atas = "";
-    if (admin()) {
-      const siaga = pos.filter((p) => { const x = terkini(laporan, p); return x && tingkat(p, x.tma); }).length;
-      const antre = laporan.filter((r) => r.statusVerifikasi === "pending");
-      atas = `<div class="kpi"><div class="card">Pos Aktif<b>${pos.length}</b></div><div class="card">Siaga ke atas<b>${siaga}</b></div>
-        <div class="card">Pending Verifikasi<b>${antre.length}</b></div><div class="card">Laporan dimuat<b>${laporan.length}</b></div></div>
-        <h2 class="judul">Antrean Verifikasi</h2>${antre.map((r) => itemLaporan(r, true)).join("") || '<div class="card muted">Tidak ada antrean.</div>'}
-        <button class="btn-ghost" data-csv>Ekspor CSV</button>`;
-    }
+    const hulu = saya.flatMap((p) => peringatan(pos, laporan, p.id).map((h) => ({ ...h, untuk: p })));
+    const awas = hulu.map((h) => `<div class="card awas-box"><span class="muted">Untuk ${esc(h.untuk.name)}</span><br>${teksAwas(h)}</div>`).join("");
+    const siaga = saya.filter((p) => { const x = terkini(laporan, p); return x && tingkat(p, x.tma); }).length;
+    const judul = (t, n) => `<h2 class="judul">${t}${n ? `<span class="hitung">${n}</span>` : ""}</h2>`;
+    const antre = admin() ? laporan.filter((r) => r.statusVerifikasi === "pending") : [];
+    const angka = admin()
+      ? [["Pos aktif", pos.length], ["Siaga ke atas", siaga], ["Perlu verifikasi", antre.length], ["Laporan dimuat", laporan.length]]
+      : [["Pos saya", saya.length], ["Pos saya siaga+", siaga], ["Peringatan hulu", hulu.length]];
+    const peringatanHulu = judul("Peringatan dari hulu", hulu.length) + (awas || '<div class="card tenang">Tidak ada peringatan dari pos hulu. Ini bukan jaminan aman: hujan lokal tetap bisa menaikkan air.</div>');
+    const antrean = admin() ? judul("Antrean verifikasi", antre.length) + (antre.map((r) => itemLaporan(r, true)).join("") || '<div class="card tenang">Tidak ada antrean.</div>') +
+      '<button class="btn-ghost btn-csv" data-csv>⬇ Ekspor CSV</button>' : "";
+    const milik = admin() ? "" : judul("Pos saya") + (saya.map(kartu).join("") || '<div class="card">Belum ada pos yang ditugaskan. Hubungi admin.</div>');
     const tanpa = pos.filter((p) => !p.sungaiId);
-    return atas + `<h2 class="judul">Peringatan dari hulu</h2>${awas || '<div class="card muted">Tidak ada peringatan dari pos hulu. Ini bukan jaminan aman: hujan lokal tetap bisa menaikkan air.</div>'}
-      ${admin() ? "" : '<h2 class="judul">Pos saya</h2>' + (saya.map(kartu).join("") || '<div class="card">Belum ada pos yang ditugaskan. Hubungi admin.</div>')}
-      ${sungaiTerlihat().map((s) => `<h2 class="judul">${esc(s.nama)} (hulu ke hilir)</h2>${aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card muted">Belum ada pos.</div>'}`).join("")}
-      ${admin() && tanpa.length ? `<h2 class="judul">Belum masuk sungai (atur di Kelola)</h2>${aliran(tanpa)}` : ""}`;
+    return `<div class="beranda">${ringkasan(saya, hulu, angka)}${peringatanHulu}${antrean}${milik}
+      ${sungaiTerlihat().map((s) => judul(`${esc(s.nama)} <em>hulu ke hilir</em>`) + (aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card tenang">Belum ada pos.</div>')).join("")}
+      ${admin() && tanpa.length ? judul("Belum masuk sungai <em>atur di Kelola</em>") + aliran(tanpa) : ""}</div>`;
   },
   Grafik() {
     const boleh = terlihat(), p = boleh.find((q) => q.id === grafikPos) || posSaya()[0] || boleh[0];
