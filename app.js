@@ -94,6 +94,8 @@ function bersihkan() {
   if (peta) { peta.remove(); peta = null; }
   el("halaman").innerHTML = "";
   el("laporanForm").reset();
+  tutupKamera();
+  hapusFoto();
   el("formMsg").textContent = "";
 }
 
@@ -323,19 +325,167 @@ function gambarPeta() {
 }
 
 /* ---------- LAPORAN ---------- */
-// Kompres foto ke JPEG kecil agar muat aman di dokumen Firestore (tanpa Storage)
-async function fileToCompactDataUrl(file, maxWidth = 640, quality = 0.55) {
+// Lokasi diminta saat foto dipilih. Gagal atau ditolak = null, laporan tetap bisa dikirim.
+let janjiLokasi = null, nomorPratinjau = 0;
+function ambilLokasi() {
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise((selesai) => {
+    setTimeout(() => selesai(null), 12000);
+    navigator.geolocation.getCurrentPosition(
+      (g) => selesai({ lat: g.coords.latitude, lng: g.coords.longitude, tinggi: g.coords.altitude, akurasi: Math.round(g.coords.accuracy) }),
+      () => selesai(null),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  });
+}
+
+// Isi cap foto ala NoteCam
+function barisCap(p, file, lokasi, teksKosong = "tidak tersedia") {
+  const tma = el("inpTma").value, catatan = el("inpNote").value.trim();
+  const diambil = file.lastModified || Date.now();
+  const d = new Date(diambil), dua = (n) => String(n).padStart(2, "0");
+  const waktuTeks = `${dua(d.getDate())}-${dua(d.getMonth() + 1)}-${d.getFullYear()} ${dua(d.getHours())}:${dua(d.getMinutes())}`;
+  const meter = (v) => (v == null ? "-" : v.toFixed(1) + "m");
+  return [
+    "Latitude: " + (lokasi ? lokasi.lat.toFixed(6) : teksKosong),
+    "Longitude: " + (lokasi ? lokasi.lng.toFixed(6) : teksKosong),
+    "Elevation: " + meter(lokasi?.tinggi),
+    "Accuracy: " + meter(lokasi?.akurasi),
+    "Time: " + waktuTeks + (Date.now() - diambil > 10 * 60000 ? " (FOTO LAMA)" : ""),
+    "Note: " + [p?.name, tma === "" ? "" : `TMA ${tma} cm`, catatan].filter(Boolean).join(" - ")
+  ];
+}
+
+// potong teks panjang agar tidak keluar dari foto
+function lipat(ctx, teks, lebar) {
+  const hasil = [""];
+  teks.split(/\s+/).forEach((kata) => {
+    const coba = hasil.at(-1) ? hasil.at(-1) + " " + kata : kata;
+    if (ctx.measureText(coba).width <= lebar) { hasil[hasil.length - 1] = coba; return; }
+    if (hasil.at(-1)) hasil.push("");
+    for (const huruf of kata) {
+      if (ctx.measureText(hasil.at(-1) + huruf).width > lebar) hasil.push("");
+      hasil[hasil.length - 1] += huruf;
+    }
+  });
+  return hasil;
+}
+
+// Beri cap, lalu kompres agar muat di dokumen Firestore (tanpa Storage)
+async function buatFoto(file, baris) {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxWidth / bitmap.width);
+  const skala = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  let dataUrl = canvas.toDataURL("image/jpeg", quality);
-  if (dataUrl.length > 200000) dataUrl = canvas.toDataURL("image/jpeg", 0.35);
+  canvas.width = Math.max(1, Math.round(bitmap.width * skala));
+  canvas.height = Math.max(1, Math.round(bitmap.height * skala));
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+  // kotak putih transparan di kiri bawah, teks hitam
+  const huruf = Math.max(10, Math.round(Math.max(canvas.width, canvas.height) / 44));
+  const jarak = Math.round(huruf * 1.25), isi = Math.round(huruf * 0.35), tepi = Math.round(huruf * 0.3);
+  ctx.font = `${huruf}px Arial, Helvetica, sans-serif`;
+  const semua = baris.flatMap((teks) => lipat(ctx, teks, canvas.width * 0.85));
+  const lebar = Math.max(...semua.map((t) => ctx.measureText(t).width)) + isi * 2;
+  const tinggi = semua.length * jarak + isi * 2;
+  const atas = canvas.height - tinggi - tepi;
+  ctx.fillStyle = "rgba(255,255,255,.65)";
+  ctx.fillRect(tepi, atas, lebar, tinggi);
+  ctx.fillStyle = "#000";
+  ctx.textBaseline = "top";
+  semua.forEach((t, i) => ctx.fillText(t, tepi + isi, atas + isi + i * jarak));
+
+  let dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+  if (dataUrl.length > 250000) dataUrl = canvas.toDataURL("image/jpeg", 0.4);
   if (dataUrl.length > 650000) throw new Error("Ukuran foto masih terlalu besar setelah dikompres. Coba foto ulang.");
   return dataUrl;
 }
+
+/* ---------- KAMERA DALAM APLIKASI ---------- */
+let fotoKamera = null, aliranKamera = null, detak = null, lokasiLayar = null, sesiKamera = 0;
+const fileFoto = () => fotoKamera || el("inpPhoto").files[0];
+const bisaKamera = !!navigator.mediaDevices?.getUserMedia;
+function pakaiKameraBiasa(pakai) {
+  el("kameraBiasa").classList.toggle("hidden", !pakai);
+  el("btnKamera").classList.toggle("hidden", pakai);
+}
+pakaiKameraBiasa(!bisaKamera);
+
+function perbaruiCapLayar() {
+  const baris = barisCap(cari(el("posSelect").value), { lastModified: Date.now() }, lokasiLayar, "mencari GPS...");
+  el("capLayar").textContent = baris.join("\n");
+}
+function tutupKamera() {
+  sesiKamera++;
+  aliranKamera?.getTracks().forEach((t) => t.stop());
+  aliranKamera = null;
+  clearInterval(detak);
+  el("video").srcObject = null;
+  el("kamera").classList.add("hidden");
+}
+async function bukaKamera() {
+  const sesi = ++sesiKamera;
+  lokasiLayar = null;
+  janjiLokasi = ambilLokasi();
+  janjiLokasi.then((l) => { lokasiLayar = l; });
+  el("catatanKamera").value = el("inpNote").value;
+  el("btnJepret").disabled = true;
+  el("kamera").classList.remove("hidden");
+  perbaruiCapLayar();
+  detak = setInterval(perbaruiCapLayar, 1000);
+  try {
+    const aliran = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+    if (sesi !== sesiKamera) return aliran.getTracks().forEach((t) => t.stop());
+    aliranKamera = aliran;
+    el("video").srcObject = aliran;
+    await el("video").play();
+    el("btnJepret").disabled = false;
+  } catch (err) {
+    if (sesi !== sesiKamera) return;
+    tutupKamera();
+    pakaiKameraBiasa(true);
+    el("formMsg").textContent = "Kamera aplikasi tidak bisa dibuka (izin ditolak atau tidak didukung). Gunakan tombol foto biasa.";
+  }
+}
+el("btnKamera").addEventListener("click", bukaKamera);
+el("btnTutupKamera").addEventListener("click", tutupKamera);
+el("catatanKamera").addEventListener("input", () => { el("inpNote").value = el("catatanKamera").value; perbaruiCapLayar(); });
+el("btnJepret").addEventListener("click", () => {
+  const video = el("video"), canvas = document.createElement("canvas"), sesi = sesiKamera;
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+  el("btnJepret").disabled = true;
+  canvas.toBlob((blob) => {
+    if (sesi !== sesiKamera) return;
+    fotoKamera = new File([blob], "kamera.jpg", { type: "image/jpeg", lastModified: Date.now() });
+    el("btnKamera").textContent = "📷 Foto ulang";
+    tutupKamera();
+    pratinjau();
+  }, "image/jpeg", 0.92);
+});
+function hapusFoto() {
+  fotoKamera = null;
+  nomorPratinjau++;
+  el("inpPhoto").value = "";
+  el("pratinjauFoto").classList.add("hidden");
+  el("btnKamera").textContent = "📷 Buka kamera";
+}
+
+async function pratinjau() {
+  const file = fileFoto(), img = el("pratinjauFoto"), nomor = ++nomorPratinjau;
+  if (!file) { img.classList.add("hidden"); return; }
+  const lokasi = await janjiLokasi;
+  try {
+    const url = await buatFoto(file, barisCap(cari(el("posSelect").value), file, lokasi));
+    if (nomor !== nomorPratinjau || !fileFoto()) return;
+    img.src = url;
+    img.classList.remove("hidden");
+  } catch (err) {
+    el("formMsg").textContent = "Foto tidak bisa dibaca: " + err.message;
+  }
+}
+el("inpPhoto").addEventListener("change", () => { janjiLokasi = ambilLokasi(); pratinjau(); });
+["posSelect", "inpTma", "inpCondition", "inpNote"].forEach((i) => el(i).addEventListener("change", () => { if (fileFoto()) pratinjau(); }));
 
 el("laporanForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -345,8 +495,9 @@ el("laporanForm").addEventListener("submit", async (e) => {
   if (tombol) tombol.disabled = true;
   el("formMsg").textContent = "Menyiapkan laporan...";
   try {
-    const file = el("inpPhoto").files[0];
-    const gambar = file ? await fileToCompactDataUrl(file) : "";
+    const file = fileFoto();
+    const lokasi = file ? await janjiLokasi : null;
+    const gambar = file ? await buatFoto(file, barisCap(p, file, lokasi)) : "";
     const ref = doc(collection(db, "laporan_banjir"));
     const batch = writeBatch(db);
     batch.set(ref, {
@@ -355,6 +506,7 @@ el("laporanForm").addEventListener("submit", async (e) => {
       tma, rain: Number(el("inpRain").value || 0),
       condition: el("inpCondition").value, note: el("inpNote").value.trim(),
       adaFoto: !!gambar, statusAuto: calcStatus(tma, p), statusVerifikasi: "pending",
+      ...(lokasi ? { lokasi } : {}),
       waktuAmati: diamati, createdAt: serverTimestamp()
     });
     // foto dipisah agar daftar laporan tetap ringan
@@ -364,7 +516,8 @@ el("laporanForm").addEventListener("submit", async (e) => {
       () => { el("formMsg").textContent = `Terkirim (status otomatis: ${calcStatus(tma, p)}).`; },
       (err) => { el("formMsg").textContent = "Gagal kirim: " + err.message; }
     );
-    el("inpTma").value = ""; el("inpNote").value = ""; el("inpPhoto").value = "";
+    el("inpTma").value = ""; el("inpNote").value = "";
+    hapusFoto();
   } catch (err) {
     el("formMsg").textContent = "Gagal kirim: " + err.message;
   }
