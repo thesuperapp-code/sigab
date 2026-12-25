@@ -64,3 +64,12 @@ body.di-login .container{position:relative;width:var(--l);max-width:none;min-hei
 .kartu-login .kredit,.kartu-login .bantuan{text-align:center;color:#4a6078;font-size:11px;margin:8px 0 0}
 .kartu-login .bantuan{margin-top:0}
 #loginMsg{color:#b42318;font-size:12px;text-align:center;margin:6px 0 0}#loginMsg:empty{margin:0}
+
+/* ---------- KAMERA ---------- */
+.btn-lebar{width:100%;margin-top:12px;height:46px}
+#kamera{position:fixed;inset:0;z-index:2000;background:#000;display:flex;flex-direction:column}
+.layar{position:relative;flex:1;min-height:0}
+#video{width:100%;height:100%;object-fit:contain;object-position:center bottom}
+#capLayar{position:absolute;left:6px;bottom:6px;max-width:85%;max-height:55%;overflow:hidden;padding:6px 8px;background:#ffffffa6;color:#000;font:14px/1.3 Arial,Helvetica,sans-serif;white-space:pre-line;overflow-wrap:anywhere}
+.kendali{padding:10px 12px calc(12px + env(safe-area-inset-bottom));background:#111}
+.kendali input{margin:0 0 8px}.kendali .row button{height:48px}
