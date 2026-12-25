@@ -4,122 +4,62 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>SIGAB • Pemantau & Kendali Banjir</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/800.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div>
-      <h1>SIGAB</h1>
-      <small id="subTitle">Sistem Siaga & Pemantau Banjir</small>
+    <div class="atas">
+      <div><h1>🌊 SIGAB</h1><small id="subTitle">Sistem Siaga & Pemantau Banjir</small></div>
+      <div class="kanan">
+        <span id="roleBadge" class="badge hidden">-</span>
+        <button id="btnLogout" class="btn-ghost hidden" type="button">Keluar</button>
+      </div>
     </div>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <span id="roleBadge" class="badge hidden">-</span>
-      <button id="btnLogout" class="btn-ghost hidden" type="button">Keluar</button>
-    </div>
+    <nav id="nav" class="hidden"></nav>
   </header>
 
   <main class="container">
-    <!-- LOGIN -->
     <section id="loginView" class="card">
       <h2>Login Petugas SIGAB (Admin / Pemantau)</h2>
       <form id="loginForm">
-        <label>Email</label>
+        <label for="loginEmail">Email</label>
         <input id="loginEmail" type="email" required placeholder="nama@instansi.go.id" />
-        <div style="height:10px"></div>
-        <label>Password</label>
+        <label for="loginPassword">Password</label>
         <input id="loginPassword" type="password" required placeholder="••••••••" />
-        <div style="height:14px"></div>
         <button class="btn-primary" type="submit">Masuk ke SIGAB</button>
       </form>
-      <p id="loginMsg" class="muted"></p>
+      <p id="loginMsg" class="muted" role="status"></p>
     </section>
 
-    <!-- DASHBOARD PEMANTAU -->
-    <section id="pemantauView" class="hidden">
-      <div class="card">
-        <h2>Status Pos Aktif</h2>
-        <select id="posSelect"></select>
-        <div style="height:12px"></div>
-        <div class="row" style="align-items:center;">
-          <div>
-            <div class="tma-big"><span id="heroTma">0</span> <span style="font-size:18px">cm</span></div>
-            <div class="muted">Hujan: <strong id="heroRain">0</strong> mm/jam • <span id="heroTime">-</span></div>
-          </div>
-          <div style="text-align:right;">
-            <span id="heroBadge" class="pill AMAN">AMAN</span>
-          </div>
-        </div>
-      </div>
+    <p id="galat" class="card awas-box hidden" role="alert"></p>
+    <div id="halaman" class="hidden"></div>
 
-      <div class="card">
-        <h2>Input Laporan Cepat</h2>
-        <form id="laporanForm">
-          <div class="row">
-            <div>
-              <label>TMA (cm)</label>
-              <input id="inpTma" type="number" min="0" required />
-            </div>
-            <div>
-              <label>Hujan (mm/jam)</label>
-              <input id="inpRain" type="number" min="0" value="0" />
-            </div>
-          </div>
-          <div style="height:10px"></div>
-          <label>Kondisi Lapangan</label>
-          <select id="inpCondition">
-            <option value="Normal/Surut">Normal/Surut</option>
-            <option value="Genangan">Genangan</option>
-            <option value="Meluap">Meluap</option>
-          </select>
-          <div style="height:10px"></div>
-          <label>Foto Kondisi (Kompres otomatis, tanpa Storage)</label>
-          <input id="inpPhoto" type="file" accept="image/*" capture="environment" />
-          <div style="height:10px"></div>
-          <label>Catatan</label>
-          <textarea id="inpNote" rows="2" placeholder="Contoh: sampah menumpuk di jembatan"></textarea>
-          <div style="height:12px"></div>
-          <button class="btn-primary" type="submit">Kirim Laporan SIGAB</button>
-        </form>
-        <p id="formMsg" class="muted"></p>
-      </div>
-
-      <div class="card">
-        <h2>Riwayat Laporan Saya</h2>
-        <div id="myHistory"></div>
-      </div>
-    </section>
-
-    <!-- DASHBOARD ADMIN -->
-    <section id="adminView" class="hidden">
-      <div class="grid-2" style="margin-bottom:12px;">
-        <div class="card" style="margin:0;">
-          <div class="muted">Pos Aktif</div>
-          <div id="kpiPos" class="kpi-num">0</div>
+    <section id="laporView" class="card hidden">
+      <h2>Input Laporan Cepat</h2>
+      <form id="laporanForm">
+        <label for="posSelect">Pos pantau</label>
+        <select id="posSelect" required></select>
+        <div class="row">
+          <div><label for="inpTma">TMA (cm)</label><input id="inpTma" type="number" min="0" max="2000" required /></div>
+          <div><label for="inpRain">Hujan (mm/jam)</label><input id="inpRain" type="number" min="0" max="1000" value="0" /></div>
         </div>
-        <div class="card" style="margin:0;">
-          <div class="muted">Waspada / Awas</div>
-          <div id="kpiAlert" class="kpi-num">0</div>
-        </div>
-        <div class="card" style="margin:0;">
-          <div class="muted">Pending Verifikasi</div>
-          <div id="kpiPending" class="kpi-num">0</div>
-        </div>
-        <div class="card" style="margin:0;">
-          <div class="muted">Total Laporan</div>
-          <div id="kpiTotal" class="kpi-num">0</div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <h2 style="margin:0;">Antrean Verifikasi SIGAB</h2>
-          <button id="btnExportCsv" class="btn-ghost" type="button">Ekspor CSV</button>
-        </div>
-        <div id="verifyQueue"></div>
-      </div>
+        <label for="inpCondition">Kondisi Lapangan</label>
+        <select id="inpCondition"><option>Normal</option><option>Meluap</option><option>Surut</option></select>
+        <label for="inpPhoto">Foto dari kamera</label>
+        <input id="inpPhoto" type="file" accept="image/*" capture="environment" />
+        <label for="inpNote">Catatan</label>
+        <textarea id="inpNote" rows="2" maxlength="500" placeholder="Contoh: sampah menumpuk di jembatan"></textarea>
+        <small class="muted">Jam terisi otomatis saat tombol kirim ditekan.</small>
+        <button class="btn-primary" type="submit">Kirim Laporan SIGAB</button>
+      </form>
+      <p id="formMsg" class="muted" role="status"></p>
     </section>
   </main>
 
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script type="module" src="./app.js"></script>
 </body>
 </html>
