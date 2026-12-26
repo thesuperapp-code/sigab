@@ -1,5 +1,6 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { NAMA, batas, tingkat, calcStatus, waktu, dataPos, terkini, tren, peringatan, diHulu, aksesSungai } from "./logika.js";
+import { buatXlsx, buatPdf } from "./laporan.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -267,11 +268,10 @@ const halaman = {
       ? [["Pos aktif", pos.length], ["Siaga ke atas", siaga], ["Perlu verifikasi", antre.length], ["Laporan dimuat", laporan.length]]
       : [["Pos saya", saya.length], ["Pos saya siaga+", siaga], ["Peringatan hulu", hulu.length]];
     const peringatanHulu = judul("Peringatan dari hulu", hulu.length) + (awas || '<div class="card tenang">Tidak ada peringatan dari pos hulu. Ini bukan jaminan aman: hujan lokal tetap bisa menaikkan air.</div>');
-    const antrean = admin() ? judul("Antrean verifikasi", antre.length) + (antre.map((r) => itemLaporan(r, true)).join("") || '<div class="card tenang">Tidak ada antrean.</div>') +
-      '<button class="btn-ghost btn-csv" data-csv>⬇ Ekspor CSV</button>' : "";
+    const antrean = admin() ? judul("Antrean verifikasi", antre.length) + (antre.map((r) => itemLaporan(r, true)).join("") || '<div class="card tenang">Tidak ada antrean.</div>') : "";
     const milik = admin() ? "" : judul("Pos saya") + (saya.map(kartu).join("") || '<div class="card">Belum ada pos yang ditugaskan. Hubungi admin.</div>');
     const tanpa = pos.filter((p) => !p.sungaiId);
-    return `<div class="beranda">${ringkasan(saya, hulu, angka)}${peringatanHulu}${antrean}${milik}
+    return `<div class="beranda">${ringkasan(saya, hulu, angka)}${admin() ? panelBagikan() : ""}${peringatanHulu}${antrean}${milik}
       ${sungaiTerlihat().map((s) => judul(`${esc(s.nama)} <em>hulu ke hilir</em>`) + (aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card tenang">Belum ada pos.</div>')).join("")}
       ${admin() && tanpa.length ? judul("Belum masuk sungai <em>atur di Kelola</em>") + aliran(tanpa) : ""}</div>`;
   },
@@ -347,7 +347,7 @@ function tampil(tujuan = hal) {
 function segarkan() {
   if (!profil) return;
   isiPilihanPos();
-  if (hal === "Lapor" || (hal === "Kelola" && sedangIsi)) return;
+  if (hal === "Lapor" || (hal === "Kelola" && sedangIsi) || document.activeElement?.id === "tglLaporan") return;
   tampil();
 }
 function isiPilihanPos() {
@@ -619,7 +619,7 @@ document.addEventListener("click", async (e) => {
     else if (d.foto) {
       const s = await getDoc(doc(db, "foto_laporan", d.foto));
       if (s.exists()) { foto.set(d.foto, s.data().data); tampil(); }
-    } else if ("csv" in d) eksporCsv();
+    } else if (d.bagikan) { b.disabled = true; try { await bagikan(d.bagikan); } finally { b.disabled = false; } }
     else if (d.act) {
       const r = laporan.find((x) => x.id === d.id);
       await updateDoc(doc(db, "laporan_banjir", r.id), { statusVerifikasi: d.act, verifiedBy: user.uid, verifiedAt: serverTimestamp() });
@@ -712,15 +712,93 @@ async function buatPemantau(v, posIds) {
   }
 }
 
-function eksporCsv() {
-  // awalan ' mencegah teks dijalankan sebagai rumus di Excel
-  const kutip = (s) => { let t = String(s ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
-  const baris = [["id", "waktu", "pos", "tma_cm", "hujan_mm", "kondisi", "status_auto", "verifikasi", "pelapor", "catatan"].join(",")];
-  laporan.forEach((r) => baris.push([r.id, new Date(waktu(r)).toISOString(), kutip(r.posName || r.posId), r.tma ?? "", r.rain ?? "", kutip(r.condition), r.statusAuto ?? "", r.statusVerifikasi ?? "", kutip(r.reporterName), kutip(r.note)].join(",")));
-  const url = URL.createObjectURL(new Blob([baris.join("\n")], { type: "text/csv;charset=utf-8;" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `sigab-rekap-banjir-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+/* ---------- BAGIKAN LAPORAN (admin) ---------- */
+const hariIni = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD menurut jam perangkat
+let tanggalLaporan = "";
+const panelBagikan = () => `<h2 class="judul">Bagikan laporan</h2><div class="card bagikan">
+  <button type="button" class="btn-wa" data-bagikan="wa">Bagikan ke WA (kondisi sekarang)</button>
+  <label for="tglLaporan">Tanggal untuk PDF dan Excel<input id="tglLaporan" type="date" max="${hariIni()}" value="${tanggalLaporan || hariIni()}"></label>
+  <div class="row"><button type="button" class="btn-ghost" data-bagikan="pdf">Bagikan PDF</button><button type="button" class="btn-ghost" data-bagikan="excel">Unduh Excel</button></div></div>`;
+
+const namaDas = (nama) => (/^das\b/i.test(nama) ? nama : "DAS " + nama.replace(/^sungai\s+/i, "")).toUpperCase();
+function kelompokDas() {
+  const urut = (a) => [...a].sort((x, y) => diHulu(pos, x.id).length - diHulu(pos, y.id).length);
+  const ada = new Set(sungai.map((s) => s.id));
+  return [...sungai.map((s) => ({ nama: namaDas(s.nama), daftar: urut(pos.filter((p) => p.sungaiId === s.id)) })),
+    { nama: "BELUM MASUK DAS", daftar: pos.filter((p) => !ada.has(p.sungaiId)) }].filter((g) => g.daftar.length);
 }
+const waktuLengkap = (t) => new Date(t).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
+
+function teksWa() {
+  const titik = ["🟢", "🟡", "🟠", "🔴"];
+  let naik = 0, kosong = 0;
+  const blok = kelompokDas().map((g) => `*${g.nama}* (hulu ke hilir)\n` + g.daftar.map((p) => {
+    const x = terkini(laporan, p);
+    if (!x) { kosong++; return `⚪ ${p.name}: belum ada data`; }
+    const t = tingkat(p, x.tma);
+    if (t) naik++;
+    const tanda = [basi(p, x) && "data terlambat", !x.cek && "belum diverifikasi"].filter(Boolean).join(", ");
+    const kapan = new Date(x.waktu).toDateString() === new Date().toDateString() ? jam(x.waktu) : tgl(x.waktu);
+    return `${titik[t]} ${p.name}: *${x.tma} cm* ${calcStatus(x.tma, p)} ${tren(x)} (${kapan})` + (tanda ? `\n   ⚠️ ${tanda}` : "");
+  }).join("\n"));
+  return `🌊 *LAPORAN TMA SIGAB*\n${waktuLengkap(Date.now())}\n\n${blok.join("\n\n")}\n\nRingkasan: ${naik} pos Siaga ke atas, ${kosong} pos tanpa laporan.`;
+}
+
+// ambil seluruh laporan pada tanggal itu, tidak dibatasi 300 data di layar
+async function laporanTanggal(tanggal) {
+  const awal = new Date(tanggal + "T00:00:00"), akhir = new Date(awal);
+  akhir.setDate(akhir.getDate() + 1);
+  const snap = await getDocs(query(collection(db, "laporan_banjir"), where("waktuAmati", ">=", Timestamp.fromDate(awal)), where("waktuAmati", "<", Timestamp.fromDate(akhir)), orderBy("waktuAmati", "desc")));
+  return isi(snap);
+}
+const VERIF = { approved: "Disetujui", revision: "Diminta revisi", pending: "Menunggu" };
+function modelLaporan(tanggal, data) {
+  const kol = (judul, lebar, kiri) => ({ judul, lebar, kiri });
+  const kolom = [kol("No", 5), kol("Pos pantau", 24, true), kol("Jam", 9), kol("TMA (cm)", 10), kol("Status", 16), kol("Hujan (mm)", 10), kol("Kondisi", 11), kol("Verifikasi", 14), kol("Pelapor", 16, true), kol("Catatan", 30, true)];
+  const sel = (no, p, r) => [no, p.name, jam(waktu(r)), Number(r.tma), calcStatus(r.tma, p), Number(r.rain || 0), r.condition || "-", VERIF[r.statusVerifikasi] || "Menunggu", r.reporterName || "-", r.note || ""];
+  const ringkasan = [], riwayat = [];
+  for (const g of kelompokDas()) {
+    let tertinggi = -1, status = "-", naik = 0, kosong = 0;
+    const baris = g.daftar.map((p, i) => {
+      // laporan yang diminta revisi tidak dipakai sebagai kondisi pos
+      const r = data.find((x) => x.posId === p.id && x.statusVerifikasi !== "revision");
+      if (!r) { kosong++; return { sel: [i + 1, p.name, "-", "-", "Belum ada data", "-", "-", "-", "-", ""] }; }
+      const t = tingkat(p, r.tma);
+      if (t) naik++;
+      if (t > tertinggi) { tertinggi = t; status = calcStatus(r.tma, p); }
+      return { sel: sel(i + 1, p, r) };
+    });
+    ringkasan.push({ nama: g.nama, baris, ringkas: `Ringkasan: ${g.daftar.length} pos, tertinggi ${status}, ${naik} pos Siaga ke atas, ${kosong} pos belum melapor` });
+    let no = 0;
+    const semua = g.daftar.flatMap((p) => data.filter((r) => r.posId === p.id).reverse().map((r) => ({ sel: sel(++no, p, r) })));
+    if (semua.length) riwayat.push({ nama: g.nama, baris: semua });
+  }
+  // laporan dari pos yang sudah dihapus tetap ikut di riwayat
+  const lepas = data.filter((r) => !cari(r.posId)).reverse();
+  if (lepas.length) riwayat.push({ nama: "POS SUDAH DIHAPUS", baris: lepas.map((r, i) => ({ sel: sel(i + 1, { name: r.posName || r.posId }, r) })) });
+  const hari = new Date(tanggal + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const periode = `Periode: ${hari} · dibuat ${waktuLengkap(Date.now())}`;
+  return { judul: "LAPORAN TINGGI MUKA AIR (TMA) - SIGAB SDABMBK", periode, lembar: [{ nama: "Ringkasan", kolom, kelompok: ringkasan }, { nama: "Riwayat", kolom, kelompok: riwayat }] };
+}
+
+function unduh(blob, nama) {
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url;
+  a.download = nama;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function bagikan(jenis) {
+  if (!admin()) return;
+  if (jenis === "wa") { window.open("https://wa.me/?text=" + encodeURIComponent(teksWa()), "_blank", "noopener"); return; }
+  const tanggal = tanggalLaporan || hariIni();
+  const model = modelLaporan(tanggal, await laporanTanggal(tanggal));
+  if (jenis === "excel") return unduh(buatXlsx(model), `laporan-tma-${tanggal}.xlsx`);
+  const nama = `laporan-tma-${tanggal}.pdf`, blob = buatPdf(model), file = new File([blob], nama, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Laporan TMA SIGAB" }); return; }
+    catch (err) { if (err.name === "AbortError") return; }
+  }
+  unduh(blob, nama);
+}
+document.addEventListener("change", (e) => { if (e.target.id === "tglLaporan") tanggalLaporan = e.target.value; });

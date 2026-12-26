@@ -149,3 +149,8 @@ button:focus-visible{outline:3px solid #0b57c466;outline-offset:2px}
 @keyframes muncul{to{visibility:visible}}
 @keyframes tutup{to{visibility:hidden}}
 @media(prefers-reduced-motion:reduce){.muat-air,.muat-ombak{animation:none}}
+
+/* ---------- BAGIKAN ---------- */
+.bagikan button{width:100%}.bagikan .row{margin-top:10px}
+.bagikan .btn-wa{background:#128c4b;color:#fff}
+.bagikan button:disabled{opacity:.6;cursor:wait}
