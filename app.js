@@ -24,6 +24,13 @@ const tgl = (t) => (t ? new Date(t).toLocaleString("id-ID", { day: "2-digit", mo
 let user = null, profil = null, unsubs = [];
 let sungai = [], pos = [], laporan = [], petugas = [];
 let hal = "Beranda", grafikPos = null, peta = null, sedangIsi = false;
+// layar loading: tanpa teks = tutup
+function muat(teks) {
+  if (teks) el("muatTeks").textContent = teks;
+  el("muat").classList.toggle("hidden", !teks);
+}
+const tunggu = new Set(); // sumber data yang belum memberi jawaban pertama
+const sudahDatang = (tanda) => { if (tunggu.delete(tanda) && !tunggu.size) muat(); };
 const sumber = { pos: new Map(), laporan: new Map() };
 const foto = new Map();
 
@@ -90,6 +97,7 @@ el("btnLogout").addEventListener("click", () => signOut(auth));
 function bersihkan() {
   unsubs.forEach((f) => f());
   unsubs = [];
+  tunggu.clear();
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
   sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
@@ -101,6 +109,7 @@ function bersihkan() {
 }
 
 function tampilLogin(pesan = "") {
+  muat();
   ["halaman", "laporView", "nav", "roleBadge", "btnLogout", "galat"].forEach((i) => el(i).classList.add("hidden"));
   el("loginView").classList.remove("hidden");
   document.body.classList.add("di-login");
@@ -112,6 +121,7 @@ onAuthStateChanged(auth, async (u) => {
   bersihkan();
   user = u;
   if (!u) return tampilLogin(el("loginMsg").textContent);
+  muat("Memuat data pos…");
   try {
     const snap = await getDoc(doc(db, "users", u.uid));
     if (!snap.exists() || snap.data().aktif === false) {
@@ -129,11 +139,16 @@ onAuthStateChanged(auth, async (u) => {
   el("subTitle").textContent = profil.name || u.email;
   mulaiDengar();
   tampil();
+  if (!tunggu.size) muat();
 });
 
 /* ---------- DATA ---------- */
 const isi = (snap) => { const a = []; snap.forEach((d) => a.push({ id: d.id, ...d.data() })); return a; };
-function dengar(q, terima) { unsubs.push(onSnapshot(q, (s) => { terima(isi(s)); segarkan(); }, galat)); }
+function dengar(q, terima) {
+  const tanda = {};
+  tunggu.add(tanda);
+  unsubs.push(onSnapshot(q, (s) => { terima(isi(s)); segarkan(); sudahDatang(tanda); }, (err) => { galat(err); sudahDatang(tanda); }));
+}
 function gabung(jenis, kunci, baris) {
   sumber[jenis].set(kunci, baris);
   const m = new Map();

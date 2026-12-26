@@ -12,9 +12,23 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#3a2394" />
   <meta name="apple-mobile-web-app-title" content="SIGAB" />
-  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="stylesheet" href="./styles.css?v=11" />
 </head>
 <body class="di-login">
+  <div id="muat" role="status">
+    <svg viewBox="0 0 120 140" width="120" height="140" aria-hidden="true">
+      <defs><clipPath id="bingkaiMuat"><rect x="14" y="8" width="92" height="124" rx="12" /></clipPath></defs>
+      <g clip-path="url(#bingkaiMuat)">
+        <rect x="14" y="8" width="92" height="124" fill="#eef4f8" />
+        <rect x="50" y="8" width="20" height="124" fill="#fff6cf" />
+        <path d="M50 20h14M50 32h9M50 44h14M50 56h9M50 68h14M50 80h9M50 92h14M50 104h9M50 116h14M50 128h9" stroke="#211a45" stroke-width="2" />
+        <g class="muat-air"><path class="muat-ombak" fill="#0f8fcf" opacity=".55" d="M-20 60q10-8 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0V190H-20Z" /></g>
+      </g>
+      <rect x="14" y="8" width="92" height="124" rx="12" fill="none" stroke="#3a2394" stroke-width="3" />
+    </svg>
+    <p id="muatTeks">Membuka SIGAB…</p>
+    <p class="muat-lambat">Sinyal lemah, mohon tunggu.</p>
+  </div>
   <header class="topbar">
     <div class="atas">
       <div class="merek"><img src="./logo.png" width="34" height="34" alt="" /><div><h1>SIGAB</h1><small id="subTitle">Sistem Informasi Siaga Banjir SDABMBK</small></div></div>
@@ -92,6 +106,6 @@
 
   <script src="./pasang.js?v=1"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script type="module" src="./app.js?v=8"></script>
+  <script type="module" src="./app.js?v=9"></script>
 </body>
 </html>
