@@ -126,3 +126,9 @@ body.di-login .container{position:relative;width:var(--l);max-width:none;min-hei
 .tempuh{margin-top:8px;padding:5px 10px;border-radius:8px;background:var(--bg);color:var(--muted);font-size:12px}
 
 button:focus-visible{outline:3px solid #0b57c466;outline-offset:2px}
+
+/* ---------- HAPUS ---------- */
+.btn-hapus{background:#fff;border:1px solid #f0b4b4;color:#b42318;font-size:13px;padding:7px 14px}
+.btn-hapus.lebar{width:100%;margin:8px 0}
+.baris-hapus{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0 0;margin-top:10px;border-top:1px solid var(--line)}
+.baris-hapus span{min-width:0;overflow-wrap:anywhere}
