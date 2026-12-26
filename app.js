@@ -99,7 +99,7 @@ function bersihkan() {
   unsubs.forEach((f) => f());
   unsubs = [];
   tunggu.clear();
-  pilihBerkas = null; tanggalLaporan = ""; pilihanBuka.clear();
+  pilihBerkas = null; tanggalLaporan = ""; pilihanBuka.clear(); urutanDraf.clear();
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
   sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
@@ -321,6 +321,7 @@ const halaman = {
     const cek = (dipilih) => pos.map((p) => `<label class="cek"><input type="checkbox" name="posIds" value="${p.id}" ${dipilih.includes(p.id) ? "checked" : ""}>${esc(p.name)}</label>`).join("");
     return `<div class="card"><h2>Tambah sungai</h2><form data-form="sungai"><input name="nama" required placeholder="Nama sungai"><button class="btn-primary">Simpan</button></form>
       ${sungai.map((r) => `<div class="baris-hapus"><span>${esc(r.nama)} <small class="muted">${pos.filter((p) => p.sungaiId === r.id).length} pos</small></span><button type="button" class="btn-hapus" data-hapus="sungai" data-id="${r.id}">Hapus</button></div>`).join("")}</div>
+      ${kartuUrutan()}
       <div class="card"><h2>Wilayah pantau</h2><details><summary>+ Tambah pos baru</summary>${formPos()}</details>
       ${pos.map((p) => `<details><summary>${esc(p.name)}${p.sungaiId ? "" : " (belum masuk sungai)"}</summary>${formPos(p)}${p.sungaiId ? "" : `<button type="button" class="btn-hapus lebar" data-hapus="pos" data-id="${p.id}">Hapus pos ini</button>`}</details>`).join("")}</div>
       <div class="card"><h2>Tambah pemantau</h2><form data-form="baru"><input name="name" required placeholder="Nama"><input name="email" type="email" required placeholder="Email" autocomplete="off"><input name="password" type="password" minlength="6" required placeholder="Kata sandi awal (min. 6)" autocomplete="new-password">${cek([])}<button class="btn-primary">Buat akun</button></form></div>
@@ -597,6 +598,59 @@ async function hapus(jenis, id) {
   tampil();
 }
 
+/* ---------- URUTAN ALIRAN (admin) ---------- */
+const urutanDraf = new Map(); // idSungai -> [idPos] yang belum disimpan
+function urutanDas(g) {
+  const asli = g.daftar.map((p) => p.id), draf = urutanDraf.get(g.id);
+  return draf && draf.length === asli.length && draf.every((id) => asli.includes(id)) ? draf : asli;
+}
+function kartuUrutan() {
+  const grup = kelompokDas().filter((g) => g.id !== "tanpa" && g.daftar.length > 1);
+  if (!grup.length) return "";
+  return `<div class="card"><h2>Urutan aliran (hulu ke hilir)</h2><p class="muted">Susun dengan tombol panah, paling hulu di atas, lalu simpan.</p>${grup.map((g) => {
+    const ids = urutanDas(g);
+    const panah = (i, arah, mati) => `<button type="button" class="btn-ghost panah-urut" data-geser="${arah}" data-sungai="${g.id}" data-indeks="${i}" aria-label="${arah < 0 ? "Naikkan" : "Turunkan"} ${esc(cari(ids[i]).name)}" ${mati ? "disabled" : ""}>${arah < 0 ? "▲" : "▼"}</button>`;
+    return `<h3 class="nama-urut">${esc(g.nama)}</h3>${ids.map((id, i) => {
+      const p = cari(id), tersambung = i === ids.length - 1 || p.hilirId === ids[i + 1];
+      return `<div class="baris-hapus"><span>${i + 1}. ${esc(p.name)}${tersambung ? "" : ' <small class="telat">belum tersambung</small>'}</span><span class="tombol-urut">${panah(i, -1, i === 0)}${panah(i, 1, i === ids.length - 1)}</span></div>`;
+    }).join("")}<button type="button" class="btn-primary" data-urut="${g.id}">Simpan urutan</button>`;
+  }).join("")}</div>`;
+}
+function geser(sid, indeks, arah) {
+  const g = kelompokDas().find((x) => x.id === sid);
+  const ids = [...urutanDas(g)], tujuan = indeks + arah;
+  if (tujuan < 0 || tujuan >= ids.length) return;
+  [ids[indeks], ids[tujuan]] = [ids[tujuan], ids[indeks]];
+  urutanDraf.set(sid, ids);
+  tampil();
+}
+async function simpanUrutan(sid) {
+  const g = kelompokDas().find((x) => x.id === sid);
+  if (!admin() || !g) return;
+  const ids = urutanDas(g), dalam = new Set(ids);
+  // sambungan ke DAS lain (jika ada) dipertahankan pada pos paling hilir
+  const luar = g.daftar.map((p) => p.hilirId).find((h) => h && !dalam.has(h) && cari(h)) || null;
+  for (let q = cari(luar), n = 0; q && n < pos.length; q = cari(q.hilirId), n++) {
+    if (dalam.has(q.id)) throw new Error("Aliran berputar. Periksa isian Mengalir ke pada pos di DAS lain.");
+  }
+  const hilirBaru = new Map(ids.map((id, i) => [id, ids[i + 1] || luar]));
+  const tujuan = g.daftar.map((p) => p.hilirId).filter((h) => dalam.has(h));
+  const bercabang = new Set(tujuan).size < tujuan.length;
+  if (!confirm(`Simpan urutan ${g.nama}?\n${ids.map((id) => cari(id).name).join(" → ")}\n\nWaktu tempuh pada sambungan yang berubah akan dikosongkan dan perlu diisi lagi.` + (bercabang ? "\n\nPERHATIAN: DAS ini punya percabangan (anak sungai). Menyimpan akan menjadikannya satu garis lurus." : ""))) return;
+  const batch = writeBatch(db);
+  const baru = pos.map((p) => {
+    if (!hilirBaru.has(p.id) || (p.hilirId || null) === hilirBaru.get(p.id)) return p;
+    const ubah = { hilirId: hilirBaru.get(p.id), tempuhMin: null, tempuhMaks: null };
+    batch.update(doc(db, "pos_pantau", p.id), ubah);
+    return { ...p, ...ubah };
+  });
+  perbaruiAkses(batch, baru);
+  await batch.commit();
+  urutanDraf.delete(sid);
+  el("galat").classList.add("hidden");
+  tampil();
+}
+
 /* ---------- AKSI ---------- */
 ["pointerover", "click", "focusin"].forEach((n) => document.addEventListener(n, (e) => {
   const info = e.target.dataset?.info;
@@ -608,7 +662,9 @@ document.addEventListener("click", async (e) => {
   if (!b || !profil) return;
   const d = b.dataset;
   try {
-    if (d.pilih) { pilihBerkas = pilihBerkas === d.pilih ? null : d.pilih; tampil(); }
+    if (d.geser) geser(d.sungai, Number(d.indeks), Number(d.geser));
+    else if (d.urut) { b.disabled = true; try { await simpanUrutan(d.urut); } finally { b.disabled = false; } }
+    else if (d.pilih) { pilihBerkas = pilihBerkas === d.pilih ? null : d.pilih; tampil(); }
     else if (d.hapus) { b.disabled = true; try { await hapus(d.hapus, d.id); } finally { b.disabled = false; } }
     else if (d.hal) tampil(d.hal);
     else if (d.lapor) { tampil("Lapor"); el("posSelect").value = d.lapor; }

@@ -181,3 +181,7 @@ button:focus-visible{outline:3px solid #0b57c466;outline-offset:2px}
 .batang u{position:absolute;top:-2px;width:1px;height:13px;background:#6b668599}
 .tautan{background:none;color:#0b57c4;font-size:12px;padding:6px 0 0 8px;white-space:nowrap}
 .legenda{text-align:center}
+
+/* ---------- URUTAN ALIRAN ---------- */
+.nama-urut{margin:14px 0 0}.tombol-urut{display:flex;gap:6px;flex:none}
+.panah-urut{width:40px;height:36px;padding:0}.panah-urut:disabled{opacity:.35;cursor:default}
