@@ -99,7 +99,7 @@ function bersihkan() {
   unsubs.forEach((f) => f());
   unsubs = [];
   tunggu.clear();
-  pilihBerkas = null; tanggalLaporan = ""; pilihanBuka.clear(); urutanDraf.clear();
+  pilihBerkas = null; tanggalLaporan = ""; pilihanBuka.clear(); urutanDraf.clear(); rentang = 6; dataGrafik = null;
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
   sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
@@ -179,7 +179,14 @@ function mulaiDengar() {
 }
 
 /* ---------- TAMPILAN ---------- */
-const IKON = { Beranda: "🏠", Lapor: "📝", Grafik: "📈", Peta: "🗺️", Riwayat: "🕘", Kelola: "⚙️" };
+const IKON_MENU = {
+  Beranda: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
+  Grafik: "M4 4v16h16M7 15l4-5 3 3 5-7",
+  Lapor: "M4 8h3l2-3h6l2 3h3v11H4ZM12 10v6M9 13h6",
+  Peta: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2ZM9 4v14M15 6v14",
+  Riwayat: "M4 12a8 8 0 1 0 2.3-5.6L4 9M4 4v5h5M12 8v4l3 2",
+  Kelola: "M4 7h10M18 7h2M4 17h4M12 17h8M16 4v6M10 14v6"
+};
 
 function pil(p, tma) {
   return tma == null ? '<span class="pill KOSONG">Belum ada data</span>' : `<span class="pill ${calcStatus(tma, p)}">${calcStatus(tma, p)}</span>`;
@@ -271,34 +278,7 @@ const halaman = {
     return `<div class="beranda">${ringkasan(saya, hulu, angka)}${peringatanHulu}${milik}
       ${sungaiTerlihat().map((s) => judul(`${esc(s.nama)} <em>hulu ke hilir</em>`) + (aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card tenang">Belum ada pos.</div>')).join("")}</div>`;
   },
-  Grafik() {
-    const boleh = terlihat(), p = boleh.find((q) => q.id === grafikPos) || posSaya()[0] || boleh[0];
-    if (!p) return '<div class="card">Belum ada pos.</div>';
-    grafikPos = p.id;
-    const kelompok = [...sungaiTerlihat(), { id: undefined, nama: "Belum masuk sungai" }];
-    const pilih = `<div class="card chips">${kelompok.map((s) => {
-      const a = boleh.filter((q) => (q.sungaiId || undefined) === s.id);
-      return a.length ? `<div><span class="muted">${esc(s.nama)}</span><br>${a.map((q) => `<button data-grafik="${q.id}" class="${q === p ? "on" : ""}" aria-pressed="${q === p}">${esc(q.name)}</button>`).join("")}</div>` : "";
-    }).join("")}</div>`;
-    const d = dataPos(laporan, p.id).slice(0, 12).reverse();
-    if (!d.length) return pilih + '<div class="card">Belum ada laporan untuk pos ini.</div>';
-    const W = 340, H = 230, ki = 34, ka = 328, atas = 14, bw = 200, akhir = d.at(-1), x = terkini(laporan, p);
-    const maks = Math.ceil(Math.max(batas(p)[2] + 25, ...d.map((r) => r.tma + 20)) / 50) * 50;
-    const t0 = waktu(d[0]), dt = waktu(akhir) - t0;
-    const X = (t) => (dt ? ki + 10 + ((t - t0) / dt) * (ka - ki - 20) : (ki + ka) / 2), Y = (v) => bw - (v / maks) * (bw - atas);
-    const titik = d.map((r) => `${X(waktu(r))},${Y(r.tma)}`).join(" ");
-    const langkah = maks > 500 ? 200 : 50;
-    let g = "";
-    for (let v = 0; v <= maks; v += langkah) g += `<path d="M${ki} ${Y(v)}H${ka}" stroke="#eceaf4"/><text x="${ki - 5}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
-    batas(p).forEach((v, i) => { g += `<path d="M${ki} ${Y(v)}H${ka}" stroke="${["#c9a200", "#d9480f", "#b42318"][i]}" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${ki + 4}" y="${Y(v) - 4}">${NAMA[i + 1]} ${v}</text>`; });
-    const sumbu = (dt ? [0, 0.5, 1] : [0.5]).map((k) => `<text x="${X(t0 + k * dt)}" y="${H - 12}" text-anchor="${!dt || k === 0.5 ? "middle" : k ? "end" : "start"}">${jam(dt ? t0 + k * dt : t0)}</text>`).join("");
-    return pilih + `<div class="card"><h3>${esc(p.name)}</h3><span class="tma">${x.tma} cm</span> ${pil(p, x.tma)} <span class="muted">${tren(x)}</span><br>${umur(p, x)}
-      <svg class="grafik" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Grafik tinggi muka air ${esc(p.name)}">${g}
-      ${d.length > 1 ? `<polygon fill="#3a2394" opacity=".1" points="${X(t0)},${bw} ${titik} ${X(waktu(akhir))},${bw}"/><polyline fill="none" stroke="#3a2394" stroke-width="2" points="${titik}"/>` : ""}
-      ${d.map((r) => `<circle cx="${X(waktu(r))}" cy="${Y(r.tma)}" r="4" fill="#3a2394" stroke="#fff" stroke-width="2"/><circle class="sentuh" tabindex="0" cx="${X(waktu(r))}" cy="${Y(r.tma)}" r="14" fill="transparent" data-info="${tgl(waktu(r))} · ${r.tma} cm · ${calcStatus(r.tma, p)}"/>`).join("")}${sumbu}</svg>
-      <div id="info" aria-live="polite">Sentuh titik untuk melihat detail.</div>
-      <details><summary>Lihat sebagai tabel</summary><table><tr><th>Waktu</th><th>TMA</th><th>Status</th></tr>${[...d].reverse().map((r) => `<tr><td>${tgl(waktu(r))}</td><td>${r.tma} cm</td><td>${calcStatus(r.tma, p)}</td></tr>`).join("")}</table></details></div>`;
-  },
+  Grafik: () => halamanGrafik(),
   Peta() {
     const tanpa = terlihat().filter((p) => p.lat == null).length;
     return `<div class="card"><div id="map">Peta memerlukan koneksi internet.</div>${tanpa ? `<p class="muted">${tanpa} pos belum punya koordinat.</p>` : ""}</div>`;
@@ -332,8 +312,8 @@ const halaman = {
 function tampil(tujuan = hal) {
   if ((tujuan === "Kelola" && !admin()) || (tujuan === "Lapor" && admin())) tujuan = "Beranda";
   hal = tujuan; sedangIsi = false;
-  el("nav").innerHTML = Object.keys(IKON).filter((k) => k !== (admin() ? "Lapor" : "Kelola"))
-    .map((k) => `<button type="button" data-hal="${k}" class="${k === hal ? "on" : ""}"><b>${IKON[k]}</b>${k}</button>`).join("");
+  const menu = admin() ? ["Beranda", "Grafik", "Peta", "Riwayat", "Kelola"] : ["Beranda", "Grafik", "Lapor", "Peta", "Riwayat"];
+  el("nav").innerHTML = menu.map((k) => `<button type="button" data-hal="${k}" class="${k === hal ? "on" : ""}${k === "Lapor" ? " tengah" : ""}" ${k === hal ? 'aria-current="page"' : ""}><b>${gambarIkon(IKON_MENU[k])}</b>${k}</button>`).join("");
   el("laporView").classList.toggle("hidden", hal !== "Lapor");
   if (peta) { peta.remove(); peta = null; }
   el("halaman").innerHTML = hal === "Lapor" ? "" : halaman[hal]();
@@ -363,6 +343,103 @@ function gambarPeta() {
       .bindPopup(esc(p.name) + (x ? `: ${x.tma} cm` : "")).addTo(peta);
   });
 }
+
+/* ---------- GRAFIK GABUNGAN PER DAS ---------- */
+const WARNA_GARIS = ["#1f5fd6", "#0b8f7f", "#9b36ad", "#8a5a00", "#c2185b", "#455a64"];
+const CORAK = ["", "", "", "8 4", "2 4", "12 4 2 4"];
+let rentang = 6, dataGrafik = null;
+
+// garis halus yang tidak melampaui titik asli (monoton)
+function halus(p) {
+  if (p.length < 2) return "";
+  const d = p.slice(1).map((q, i) => (q[1] - p[i][1]) / (q[0] - p[i][0] || 1));
+  const m = p.map((_, i) => (i === 0 ? d[0] : i === p.length - 1 ? d[i - 1] : d[i - 1] * d[i] <= 0 ? 0 : (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i])));
+  return `M${p[0][0]} ${p[0][1]}` + p.slice(1).map((q, i) => {
+    const h = (q[0] - p[i][0]) / 3;
+    return `C${p[i][0] + h} ${p[i][1] + m[i] * h} ${q[0] - h} ${q[1] - m[i + 1] * h} ${q[0]} ${q[1]}`;
+  }).join("");
+}
+function laju(p) {
+  const [a, b] = dataPos(laporan, p.id).filter((r) => r.statusVerifikasi !== "revision");
+  const selisih = a && b ? (waktu(a) - waktu(b)) / 3600000 : 0;
+  if (selisih < 1 / 12 || selisih > 6) return "";
+  const v = Math.round((a.tma - b.tma) / selisih);
+  return v ? `${v > 0 ? "▲ +" : "▼ "}${v} cm/jam` : "● tetap";
+}
+function halamanGrafik() {
+  const boleh = new Set(terlihat().map((p) => p.id));
+  const grup = kelompokDas().map((g) => ({ ...g, daftar: g.daftar.filter((p) => boleh.has(p.id)) })).filter((g) => g.daftar.length);
+  if (!grup.length) return '<div class="card">Belum ada pos.</div>';
+  const g = grup.find((x) => x.daftar.some((p) => p.id === grafikPos)) || grup.find((x) => posSaya().some((p) => x.daftar.includes(p))) || grup[0];
+  const pilih = g.daftar.find((p) => p.id === grafikPos) || g.daftar[0];
+  grafikPos = pilih.id;
+  const kini = Date.now(), awal = kini - rentang * 3600000;
+  const seri = g.daftar.map((p, i) => ({
+    p, warna: WARNA_GARIS[i % WARNA_GARIS.length], corak: CORAK[i % CORAK.length],
+    data: dataPos(laporan, p.id).filter((r) => r.statusVerifikasi !== "revision" && waktu(r) >= awal && waktu(r) <= kini + 60000).sort((a, b) => waktu(a) - waktu(b))
+  }));
+
+  const tabDas = `<div class="pilih-das">${grup.map((x) => `<button type="button" data-grafik="${x.daftar[0].id}" class="${x === g ? "on" : ""}" aria-pressed="${x === g}">${esc(x.nama)}</button>`).join("")}</div>`;
+  const kartuPos = `<div class="kartu-pos">${seri.map((s, i) => {
+    const x = terkini(laporan, s.p);
+    return `<button type="button" data-grafik="${s.p.id}" class="${s.p === pilih ? "on" : ""}" style="--w:${s.warna}" aria-pressed="${s.p === pilih}"><span>${i + 1} · ${esc(s.p.name)}</span><b>${x ? x.tma : "-"}<small> cm</small></b>${pil(s.p, x?.tma)}<small>${x ? laju(s.p) || tren(x) : ""}</small>${x && basi(s.p, x) ? `<small class="telat">terlambat · ${jam(x.waktu)}</small>` : ""}</button>`;
+  }).join("")}</div>`;
+
+  const samaBatas = g.daftar.every((p) => String(batas(p)) === String(batas(pilih)));
+  const bts = batas(pilih);
+  const W = 342, H = 300, ki = 30, ka = 298, atas = 12, bw = 268;
+  const tertinggi = Math.max(0, ...seri.flatMap((s) => s.data.map((r) => Number(r.tma))));
+  const maks = Math.ceil(Math.max(bts[2] * 1.1, tertinggi * 1.08) / 50) * 50;
+  const X = (t) => +(ki + ((t - awal) / (kini - awal)) * (ka - ki)).toFixed(1), Y = (v) => +(bw - (v / maks) * (bw - atas)).toFixed(1);
+
+  let latar = [[0, bts[0], "#e9f7ee", NAMA[0]], [bts[0], bts[1], "#fff7d6", NAMA[1]], [bts[1], bts[2], "#ffe9da", NAMA[2]], [bts[2], maks, "#ffe0e0", NAMA[3]]]
+    .map(([a, z, c, n]) => `<rect x="${ki}" y="${Y(z)}" width="${ka - ki}" height="${Y(a) - Y(z)}" fill="${c}"/><text x="${ki + 5}" y="${Y(z) + 11}" class="zona">${n}</text>`).join("");
+  const langkah = maks > 600 ? 200 : maks > 300 ? 100 : 50;
+  for (let v = 0; v <= maks; v += langkah) latar += `<text x="${ki - 5}" y="${Y(v) + 3}" text-anchor="end">${v}</text>`;
+  for (let k = 0; k <= 3; k++) { const t = awal + ((kini - awal) * k) / 3; latar += `<text x="${X(t)}" y="${bw + 17}" text-anchor="${k === 0 ? "start" : k === 3 ? "end" : "middle"}">${jam(t)}</text>`; }
+
+  const garis = seri.map((s) => {
+    const titik = s.data.map((r) => [X(waktu(r)), Y(r.tma)]), tebal = s.p === pilih;
+    return `<path d="${halus(titik)}" fill="none" stroke="${s.warna}" stroke-width="${tebal ? 3.5 : 2.2}" stroke-dasharray="${s.corak}" stroke-linecap="round"/>` +
+      titik.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${tebal ? 3.5 : 2.8}" fill="#fff" stroke="${s.warna}" stroke-width="2"/>`).join("");
+  }).join("");
+  // label angka terakhir di tepi kanan, digeser agar tidak bertumpuk
+  const label = seri.filter((s) => s.data.length).map((s) => ({ s, v: s.data.at(-1).tma, y: Y(s.data.at(-1).tma) })).sort((a, b) => a.y - b.y);
+  label.forEach((l, i) => { if (i) l.y = Math.max(l.y, label[i - 1].y + 21); });
+  for (let i = label.length - 1, dasar = bw; i >= 0; i--) { label[i].y = Math.min(label[i].y, dasar); dasar = label[i].y - 21; }
+  const ujung = label.map((l) => `<rect x="${ka + 8}" y="${l.y - 10}" width="34" height="20" rx="10" fill="${l.s.warna}"/><text x="${ka + 25}" y="${l.y + 4}" text-anchor="middle" class="ujung">${l.v}</text>`).join("");
+
+  const adaData = seri.some((s) => s.data.length);
+  dataGrafik = { seri, X, Y, ki, ka, atas, bw, W };
+
+  // tabel: laporan terakhir tiap pos dalam setiap jam
+  const jamBulat = (t) => new Date(t).setMinutes(0, 0, 0);
+  const semuaJam = [...new Set(seri.flatMap((s) => s.data.map((r) => jamBulat(waktu(r)))))].sort((a, b) => b - a);
+  const tabel = `<div class="card tabel-jam"><h2>Data per jam</h2><div class="gulir"><table><tr><th>Jam</th>${seri.map((s) => `<th style="color:${s.warna}">${esc(s.p.name)}</th>`).join("")}</tr>${semuaJam.map((h) => `<tr><td>${jam(h)}</td>${seri.map((s) => `<td>${s.data.filter((r) => jamBulat(waktu(r)) === h).at(-1)?.tma ?? "-"}</td>`).join("")}</tr>`).join("")}</table></div></div>`;
+
+  return `<div class="beranda grafik-das">${tabDas}${kartuPos}
+    <div class="card"><div class="kepala-grafik"><h2>Tinggi muka air (cm)</h2><div class="rentang">${[6, 12, 24].map((n) => `<button type="button" data-rentang="${n}" class="${n === rentang ? "on" : ""}" aria-pressed="${n === rentang}">${n}j</button>`).join("")}</div></div>
+    ${adaData ? `<div id="baca" class="baca" aria-live="polite">Sentuh atau geser grafik untuk membaca angka.</div>
+    <svg id="grafikDas" class="grafik" viewBox="0 0 ${W} ${H - 10}" width="100%" role="img" aria-label="Grafik tinggi muka air ${esc(g.nama)}">${latar}${garis}<path id="kursor" d="" stroke="#211a45" stroke-dasharray="3 3"/>${ujung}</svg>
+    <p class="muted">${samaBatas ? "Zona warna berlaku untuk semua pos." : `Zona warna mengikuti batas ${esc(pilih.name)}. Ketuk kartu pos lain untuk melihat batasnya.`}</p>` : `<p class="muted">Tidak ada laporan dalam ${rentang} jam terakhir.</p>`}</div>
+    ${adaData ? tabel : ""}</div>`;
+}
+// geser jari / kursor: tampilkan angka semua pos pada waktu yang sama
+function bacaGrafik(e) {
+  const svg = e.target.closest?.("#grafikDas");
+  if (!svg || !dataGrafik) return;
+  const { seri, X, ki, ka, atas, bw, W } = dataGrafik;
+  const kotak = svg.getBoundingClientRect(), x = ((e.clientX - kotak.left) / kotak.width) * W;
+  const waktuAda = seri.flatMap((s) => s.data.map((r) => waktu(r)));
+  const t = waktuAda.reduce((a, b) => (Math.abs(X(b) - x) < Math.abs(X(a) - x) ? b : a));
+  el("kursor").setAttribute("d", `M${Math.min(ka, Math.max(ki, X(t)))} ${atas}V${bw}`);
+  el("baca").innerHTML = `<strong>${jam(t)}</strong>` + seri.map((s) => {
+    // angka hanya dipakai bila laporannya tidak lebih tua dari 1 jam pada waktu itu
+    const r = s.data.filter((d) => waktu(d) <= t).at(-1);
+    return `<span><i style="background:${s.warna}"></i>${esc(s.p.name)} <b>${r && t - waktu(r) <= 3600000 ? r.tma : "-"}</b></span>`;
+  }).join("");
+}
+["pointerdown", "pointermove"].forEach((n) => document.addEventListener(n, bacaGrafik));
 
 /* ---------- LAPORAN ---------- */
 // Lokasi diminta saat foto dipilih. Gagal atau ditolak = null, laporan tetap bisa dikirim.
@@ -652,17 +729,13 @@ async function simpanUrutan(sid) {
 }
 
 /* ---------- AKSI ---------- */
-["pointerover", "click", "focusin"].forEach((n) => document.addEventListener(n, (e) => {
-  const info = e.target.dataset?.info;
-  if (info && el("info")) el("info").textContent = info;
-}));
-
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b || !profil) return;
   const d = b.dataset;
   try {
-    if (d.geser) geser(d.sungai, Number(d.indeks), Number(d.geser));
+    if (d.rentang) { rentang = Number(d.rentang); tampil(); }
+    else if (d.geser) geser(d.sungai, Number(d.indeks), Number(d.geser));
     else if (d.urut) { b.disabled = true; try { await simpanUrutan(d.urut); } finally { b.disabled = false; } }
     else if (d.pilih) { pilihBerkas = pilihBerkas === d.pilih ? null : d.pilih; tampil(); }
     else if (d.hapus) { b.disabled = true; try { await hapus(d.hapus, d.id); } finally { b.disabled = false; } }
