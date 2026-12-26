@@ -185,3 +185,30 @@ button:focus-visible{outline:3px solid #0b57c466;outline-offset:2px}
 /* ---------- URUTAN ALIRAN ---------- */
 .nama-urut{margin:14px 0 0}.tombol-urut{display:flex;gap:6px;flex:none}
 .panah-urut{width:40px;height:36px;padding:0}.panah-urut:disabled{opacity:.35;cursor:default}
+
+/* ---------- MENU BAWAH ---------- */
+.topbar nav{position:fixed;left:0;right:0;bottom:0;z-index:1400;margin:0;display:flex;flex-wrap:nowrap;justify-content:center;gap:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line);box-shadow:0 -4px 18px #1b124514}
+.topbar nav button{flex:1;max-width:124px;min-width:0;padding:2px 0;border:0;border-radius:12px;background:none;color:var(--muted);font-size:11px;font-weight:400}
+.topbar nav button b{display:flex;justify-content:center;align-items:center;width:52px;height:30px;margin:0 auto 2px;border-radius:999px}
+.topbar nav button.on{background:none;color:var(--ink);font-weight:800}.topbar nav button.on b{background:var(--u);color:#fff}
+.topbar nav button.tengah b{width:56px;height:56px;margin-top:-30px;border-radius:50%;background:var(--t);color:#082f29;border:4px solid #fff;box-shadow:0 4px 12px #0fcfb466}
+.topbar nav button.tengah.on b{background:var(--u);color:#fff}
+body:not(.di-login) .container{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
+
+/* ---------- GRAFIK GABUNGAN ---------- */
+.pilih-das{display:flex;gap:4px;overflow-x:auto;background:#fff;border-radius:999px;padding:4px;margin-bottom:10px;box-shadow:0 3px 14px #3a239418}
+.pilih-das button{flex:1 0 auto;background:none;color:var(--ink);border-radius:999px;font-size:13px}.pilih-das button.on{background:var(--u);color:#fff}
+.kartu-pos{display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:8px;margin-bottom:10px}
+.kartu-pos button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:9px;text-align:left;background:#fff;color:var(--ink);border-top:4px solid var(--w);box-shadow:0 3px 14px #3a239418;font-weight:400}
+.kartu-pos button.on{outline:2px solid var(--w)}
+.kartu-pos button>span:first-child{font-size:12px;font-weight:800;color:var(--muted);overflow-wrap:anywhere}
+.kartu-pos b{font-size:24px;line-height:1.2}.kartu-pos b small{font-size:11px;color:var(--muted)}
+.kartu-pos small{font-size:11px;color:var(--muted)}.kartu-pos small.telat{color:#b42318}.kartu-pos .pill{font-size:10px;padding:1px 7px}
+.kepala-grafik{display:flex;justify-content:space-between;align-items:center;gap:8px}.kepala-grafik h2{margin:0}
+.rentang{display:flex;flex:none}.rentang button{background:none;color:var(--muted);padding:4px 9px;font-size:12px;border-radius:8px}.rentang button.on{background:#eeebfa;color:var(--u)}
+.baca{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:38px;margin:10px 0 6px;padding:8px 10px;border-radius:12px;background:#211a45;color:#fff;font-size:12px}
+.baca strong{margin-right:auto}.baca i{display:inline-block;width:8px;height:8px;margin-right:4px;border-radius:50%}.baca b{font-size:14px}
+#grafikDas{display:block;touch-action:pan-y;cursor:crosshair;user-select:none}
+#grafikDas text{font-size:10px}#grafikDas .zona{font-size:8.5px;font-weight:800;fill:#00000066}#grafikDas .ujung{font-size:11px;font-weight:800;fill:#fff}
+.tabel-jam .gulir{overflow-x:auto}.tabel-jam td,.tabel-jam th{text-align:center;font-size:12px}
