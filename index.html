@@ -4,15 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>SIGAB • Pemantau & Kendali Banjir</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/400.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/nunito@5/800.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/500.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/600.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/700.css" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
   <link rel="icon" type="image/png" href="./favicon.png?v=1" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=1" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#3a2394" />
   <meta name="apple-mobile-web-app-title" content="SIGAB" />
-  <link rel="stylesheet" href="./styles.css?v=15" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
 </head>
 <body class="di-login">
   <div id="muat" role="status">
@@ -31,10 +33,10 @@
   </div>
   <header class="topbar">
     <div class="atas">
-      <div class="merek"><img src="./logo.png" width="34" height="34" alt="" /><div><h1>SIGAB</h1><small id="subTitle">Sistem Informasi Siaga Banjir SDABMBK</small></div></div>
+      <div class="merek"><img src="./logo.png" width="34" height="34" alt="" /><div><h1>SIGAB</h1><div class="nama-akun"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8ZM5 21c0-4 3-6 7-6s7 2 7 6"/></svg><small id="subTitle">Sistem Informasi Siaga Banjir SDABMBK</small></div></div></div>
       <div class="kanan">
         <span id="roleBadge" class="badge hidden">-</span>
-        <button id="btnLogout" class="btn-ghost hidden" type="button">Keluar</button>
+        <button id="btnLogout" class="btn-ghost hidden" type="button" aria-label="Keluar" title="Keluar"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg></button>
       </div>
     </div>
     <nav id="nav" class="hidden"></nav>
@@ -106,6 +108,6 @@
 
   <script src="./pasang.js?v=1"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script type="module" src="./app.js?v=14"></script>
+  <script type="module" src="./app.js?v=15"></script>
 </body>
 </html>

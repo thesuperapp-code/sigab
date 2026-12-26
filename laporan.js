@@ -66,6 +66,15 @@ export function buatXlsx(model) {
   ]), { type: T + "sheet" });
 }
 
+/* ---------- CSV (seluruh riwayat pada tanggal itu) ---------- */
+export function buatCsv(model) {
+  const L = model.lembar[1];
+  // awalan ' mencegah isian teks dibaca Excel sebagai rumus
+  const sel = (v) => { let s = bersih(v); if (/^[=+\-@\t\r]./.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+  const baris = [["DAS", ...L.kolom.map((k) => k.judul)], ...L.kelompok.flatMap((g) => g.baris.map((b) => [g.nama, ...b.sel]))];
+  return new Blob(["\ufeff" + baris.map((b) => b.map(sel).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+}
+
 /* ---------- PDF (A4 mendatar, hanya lembar pertama) ---------- */
 export function buatPdf(model) {
   const L = model.lembar[0], W = 842, H = 595, M = 28, UK = 8, halaman = [];

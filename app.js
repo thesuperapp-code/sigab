@@ -1,6 +1,6 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { NAMA, batas, tingkat, calcStatus, waktu, dataPos, terkini, tren, peringatan, diHulu, aksesSungai, dataLama, janggal } from "./logika.js?v=2";
-import { buatXlsx, buatPdf } from "./laporan.js";
+import { buatXlsx, buatPdf, buatCsv } from "./laporan.js?v=2";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged,
@@ -93,13 +93,13 @@ el("loginForm").addEventListener("submit", async (e) => {
   }
   el("btnMasuk").disabled = false;
 });
-el("btnLogout").addEventListener("click", () => signOut(auth));
+el("btnLogout").addEventListener("click", () => { if (confirm("Keluar dari SIGAB?")) signOut(auth); });
 
 function bersihkan() {
   unsubs.forEach((f) => f());
   unsubs = [];
   tunggu.clear();
-  pilihBerkas = null; tanggalLaporan = ""; pilihanBuka.clear(); urutanDraf.clear(); rentang = 6; dataGrafik = null;
+  tanggalLaporan = ""; arsip = { tanggal: "", data: [] }; pilihanBuka.clear(); urutanDraf.clear(); rentang = 6; dataGrafik = null;
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
   sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
@@ -184,6 +184,7 @@ const IKON_MENU = {
   Grafik: "M4 4v16h16M7 15l4-5 3 3 5-7",
   Lapor: "M4 8h3l2-3h6l2 3h3v11H4ZM12 10v6M9 13h6",
   Peta: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2ZM9 4v14M15 6v14",
+  Laporan: "M6 3h8l4 4v14H6ZM14 3v4h4M9 13h6M9 17h6",
   Riwayat: "M4 12a8 8 0 1 0 2.3-5.6L4 9M4 4v5h5M12 8v4l3 2",
   Kelola: "M4 7h10M18 7h2M4 17h4M12 17h8M16 4v6M10 14v6"
 };
@@ -270,7 +271,7 @@ const halaman = {
     const saya = posSaya();
     const hulu = saya.flatMap((p) => peringatan(pos, laporan, p.id).map((h) => ({ ...h, untuk: p })));
     const awas = hulu.map((h) => `<div class="card awas-box"><span class="muted">Untuk ${esc(h.untuk.name)}</span><br>${teksAwas(h)}</div>`).join("");
-    if (admin()) return berandaAdmin(hulu);
+    if (admin()) return berandaAdmin();
     const siaga = saya.filter((p) => { const x = terkini(laporan, p); return x && tingkat(p, x.tma); }).length;
     const judul = (t, n) => `<h2 class="judul">${t}${n ? `<span class="hitung">${n}</span>` : ""}</h2>`;
     const angka = [["Pos saya", saya.length], ["Pos saya siaga+", siaga], ["Peringatan hulu", hulu.length]];
@@ -280,6 +281,7 @@ const halaman = {
       ${sungaiTerlihat().map((s) => judul(`${esc(s.nama)} <em>hulu ke hilir</em>`) + (aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card tenang">Belum ada pos.</div>')).join("")}</div>`;
   },
   Grafik: () => halamanGrafik(),
+  Laporan: () => halamanLaporan(),
   Peta() {
     const tanpa = terlihat().filter((p) => p.lat == null).length;
     return `<div class="card"><div id="map">Peta memerlukan koneksi internet.</div>${tanpa ? `<p class="muted">${tanpa} pos belum punya koordinat.</p>` : ""}</div>`;
@@ -311,14 +313,15 @@ const halaman = {
 };
 
 function tampil(tujuan = hal) {
-  if ((tujuan === "Kelola" && !admin()) || (tujuan === "Lapor" && admin())) tujuan = "Beranda";
+  if ((tujuan === "Kelola" && !admin()) || (["Lapor", "Grafik"].includes(tujuan) && admin()) || (tujuan === "Laporan" && !admin())) tujuan = "Beranda";
   hal = tujuan; sedangIsi = false;
-  const menu = admin() ? ["Beranda", "Grafik", "Peta", "Riwayat", "Kelola"] : ["Beranda", "Grafik", "Lapor", "Peta", "Riwayat"];
+  const menu = admin() ? ["Beranda", "Laporan", "Peta", "Riwayat", "Kelola"] : ["Beranda", "Grafik", "Lapor", "Peta", "Riwayat"];
   el("nav").innerHTML = menu.map((k) => `<button type="button" data-hal="${k}" class="${k === hal ? "on" : ""}${k === "Lapor" ? " tengah" : ""}" ${k === hal ? 'aria-current="page"' : ""}><b>${gambarIkon(IKON_MENU[k])}</b>${k}</button>`).join("");
   el("laporView").classList.toggle("hidden", hal !== "Lapor");
   if (peta) { peta.remove(); peta = null; }
   el("halaman").innerHTML = hal === "Lapor" ? "" : halaman[hal]();
   isiPilihanPos();
+  if (hal === "Laporan") muatArsip();
   if (hal === "Peta" && window.L) gambarPeta();
 }
 // data baru masuk: jangan menimpa formulir yang sedang diisi
@@ -505,7 +508,7 @@ async function buatFoto(file, baris) {
   // kotak putih transparan di kiri bawah, teks hitam
   const huruf = Math.max(10, Math.round(Math.max(canvas.width, canvas.height) / 44));
   const jarak = Math.round(huruf * 1.25), isi = Math.round(huruf * 0.35), tepi = Math.round(huruf * 0.3);
-  ctx.font = `${huruf}px Arial, Helvetica, sans-serif`;
+  ctx.font = `${huruf}px "IBM Plex Sans", Arial, sans-serif`;
   const semua = baris.flatMap((teks) => lipat(ctx, teks, canvas.width * 0.85));
   const lebar = Math.max(...semua.map((t) => ctx.measureText(t).width)) + isi * 2;
   const tinggi = semua.length * jarak + isi * 2;
@@ -749,7 +752,6 @@ document.addEventListener("click", async (e) => {
     if (d.rentang) { rentang = Number(d.rentang); tampil(); }
     else if (d.geser) geser(d.sungai, Number(d.indeks), Number(d.geser));
     else if (d.urut) { b.disabled = true; try { await simpanUrutan(d.urut); } finally { b.disabled = false; } }
-    else if (d.pilih) { pilihBerkas = pilihBerkas === d.pilih ? null : d.pilih; tampil(); }
     else if (d.hapus) { b.disabled = true; try { await hapus(d.hapus, d.id); } finally { b.disabled = false; } }
     else if (d.hal) tampil(d.hal);
     else if (d.lapor) { tampil("Lapor"); el("posSelect").value = d.lapor; }
@@ -851,75 +853,139 @@ async function buatPemantau(v, posIds) {
 }
 
 /* ---------- BERANDA ADMIN ---------- */
-let pilihBerkas = null; // "pdf" | "excel": pilihan tanggal sedang terbuka
 const pilihanBuka = new Map(); // kartu yang dibuka/ditutup sendiri oleh admin
-const gambarIkon = (d) => `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
-const IKON_AKSI = {
-  wa: "M4 20l1.5-4.5A8 8 0 1 1 9 18.7ZM8.5 11h7M8.5 14h4",
-  pdf: "M6 3h8l4 4v14H6ZM14 3v4h4M9 13h6M9 17h6",
-  excel: "M4 4h16v16H4ZM4 10h16M4 15h16M10 4v16",
-  peta: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2ZM9 4v14M15 6v14"
+const gambarIkon = (d, ukuran = 24) => `<svg viewBox="0 0 24 24" width="${ukuran}" height="${ukuran}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const IKON = {
+  bahaya: "M12 3l10 18H2ZM12 10v5M12 18h.01", cek: "M5 12l5 5 9-10", tanya: "M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 18h.01",
+  air: "M12 3s7 7.500 7 12a7 7 0 0 1-14 0c0-4.500 7-12 7-12Z", jam: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18ZM12 7v5l3 2",
+  wa: "M4 20l1.500-4.500A8 8 0 1 1 9 18.700ZM8.500 10h7M8.500 14h4", kirim: "M4 12l16-8-6 16-3-6-7-2ZM11 14l9-10"
 };
 // kartu lipat: ikut pilihan admin, kecuali keadaannya memburuk
 function terbuka(kunci, level) {
   const p = pilihanBuka.get(kunci);
   return p && level <= p.level ? p.buka : level > 0;
 }
-const NAMA_STATUS = { AWAS: "Awas", WASPADA: "Waspada", SIAGA: "Siaga", AMAN: "Aman", KOSONG: "Belum lapor" };
+const kartuLipat = (kunci, level, kelasCss, ringkas, isiKartu) =>
+  `<details class="${kelasCss}" data-kunci="${kunci}" data-level="${level}" ${terbuka(kunci, level) ? "open" : ""}><summary>${ringkas}<span class="panah-lipat" aria-hidden="true">▾</span></summary>${isiKartu}</details>`;
 
-function barisPos(p) {
-  const x = terkini(laporan, p), st = kelas(p, x), n = cari(p.hilirId);
-  const maks = Math.max(batas(p)[2] * 1.125, x?.tma || 0);
-  const telat = x && basi(p, x);
-  return `<div class="pos s-${st}"><div class="r"><b>${esc(p.name)}</b><span class="nilai">${x ? x.tma : "-"}<small> cm</small></span></div>
-    <div class="batang"><i style="width:${x ? (x.tma / maks) * 100 : 0}%"></i>${batas(p).map((v) => `<u style="left:${(v / maks) * 100}%"></u>`).join("")}</div>
-    <div class="r">${pil(p, x?.tma)}<span class="${telat ? "telat" : "muted"}">${x ? `${tren(x)} · ${new Date(x.waktu).toDateString() === new Date().toDateString() ? jam(x.waktu) : tgl(x.waktu)}${telat ? " · terlambat" : ""}${x.cek ? "" : " · belum diverifikasi"}` : "belum ada laporan"}</span></div>
-    <div class="r bawah"><span class="muted">${n ? `↓ ke ${esc(n.name)}: ${p.tempuhMin > 0 ? `${p.tempuhMin}–${p.tempuhMaks} menit` : "waktu tempuh belum diketahui"}` : ""}</span><button type="button" class="tautan" data-grafik="${p.id}">Grafik ›</button></div></div>`;
+// kondisi 6 jam terakhir dari sekumpulan pos
+function kondisi(daftar) {
+  const batasUmur = Date.now() - 6 * 3600000;
+  const data = daftar.map((p) => { const t = terkini(laporan, p); return { p, lama: t, x: t && t.waktu >= batasUmur ? t : null }; });
+  const ada = data.filter((d) => d.x);
+  const level = Math.max(0, ...ada.map((d) => tingkat(d.p, d.x.tma)));
+  const puncak = ada.filter((d) => tingkat(d.p, d.x.tma) === level).sort((a, b) => b.x.tma - a.x.tma)[0];
+  // "Aman" hanya bila semua pos punya laporan yang masih baru
+  const lengkap = data.length && data.every((d) => d.x && !basi(d.p, d.x));
+  const status = level ? NAMA[level] : lengkap ? "AMAN" : "KOSONG";
+  // bahaya yang sudah lebih dari 6 jam tanpa kabar tidak boleh hilang diam-diam
+  const terlupa = data.filter((d) => !d.x && d.lama && tingkat(d.p, d.lama.tma));
+  return { data, level, puncak, status, terlupa, lengkap };
+}
+const judulStatus = (s) => (s === "KOSONG" ? "BELUM LENGKAP" : s);
+
+function kartuStatus() {
+  const k = kondisi(pos), d = k.puncak;
+  const jumlah = (n) => k.data.filter((q) => (n === "KOSONG" ? !q.x : q.x && calcStatus(q.x.tma, q.p) === n)).length;
+  const kotak = [["AWAS", "Awas", IKON.bahaya], ["WASPADA", "Waspada", IKON.bahaya], ["SIAGA", "Siaga", IKON.bahaya], ["AMAN", "Aman", IKON.cek], ["KOSONG", "Tanpa data", IKON.tanya]]
+    .map(([s, nama, ikon]) => `<div class="${s}"><b>${gambarIkon(ikon, 15)}${jumlah(s)}</b><span>${nama}</span></div>`).join("");
+  const das = d && sungai.find((s) => s.id === d.p.sungaiId);
+  return `<section class="status s-${k.status}">
+    <div class="status-atas"><span class="bulat">${gambarIkon(k.level ? IKON.bahaya : k.status === "AMAN" ? IKON.cek : IKON.tanya, 30)}</span><div><span>Status tertinggi · 6 jam terakhir</span><strong>${judulStatus(k.status)}</strong></div></div>
+    <div class="status-isi">${d ? `<div class="puncak">${gambarIkon(IKON.air, 26)}<div><b>${esc(d.p.name)}</b><span class="muted">${tgl(d.x.waktu)}${das ? " · " + esc(namaDas(das.nama)) : ""}${d.x.cek ? "" : " · belum diverifikasi"}</span></div><span class="nilai">${d.x.sebelum == null ? "" : d.x.tma > d.x.sebelum ? "↑ " : d.x.tma < d.x.sebelum ? "↓ " : "→ "}${d.x.tma}<small> cm</small></span></div>` : '<p class="muted">Tidak ada laporan dalam 6 jam terakhir.</p>'}
+    ${k.terlupa.map((q) => `<p class="terlupa">${esc(q.p.name)}: terakhir ${calcStatus(q.lama.tma, q.p)} ${q.lama.tma} cm pada ${tgl(q.lama.waktu)}, belum ada kabar lagi.</p>`).join("")}
+    <div class="kotak">${kotak}</div><p class="muted dilihat">Dilihat pukul ${jam(Date.now())}</p></div></section>`;
+}
+
+function kartuWa() {
+  const terbaru = Math.max(0, ...pos.map((p) => terkini(laporan, p)?.waktu || 0));
+  return `<div class="card wa"><button type="button" class="tombol-wa" data-bagikan="wa"><span class="bulat">${gambarIkon(IKON.wa)}</span><span><b>Bagikan ke WhatsApp</b><small>Kondisi terkini${terbaru ? " · data per " + tgl(terbaru) : ""}</small></span>${gambarIkon(IKON.kirim, 20)}</button>
+    ${kartuLipat("pesan", 0, "pesan", "<span>Lihat isi pesan</span>", `<pre>${esc(teksWa())}</pre>`)}</div>`;
+}
+
+// grafik garis gabungan satu DAS, 12 jam terakhir
+function grafikDasAdmin(g, k) {
+  const kini = Date.now(), awal = kini - 12 * 3600000, acuan = (k.puncak || k.data[0]).p, bts = batas(acuan);
+  const seri = g.daftar.map((p, i) => ({
+    p, warna: WARNA_GARIS[i % WARNA_GARIS.length], corak: ["", "9 5", "2 6", "14 5 2 5"][i % 4],
+    data: dataPos(laporan, p.id).filter((r) => waktu(r) >= awal && waktu(r) <= kini + 60000).reverse()
+  }));
+  if (!seri.some((s) => s.data.length)) return '<p class="muted">Tidak ada laporan dalam 12 jam terakhir.</p>';
+  const ki = 30, ka = 298, atas = 8, bw = 190;
+  const maks = Math.ceil(Math.max(bts[2] * 1.15, ...seri.flatMap((s) => s.data.map((r) => r.tma * 1.08))) / 50) * 50;
+  const X = (t) => +(ki + ((t - awal) / (kini - awal)) * (ka - ki)).toFixed(1), Y = (v) => +(bw - (v / maks) * (bw - atas)).toFixed(1);
+  let isiSvg = [[0, bts[0], "#f1f9f3", 0], [bts[0], bts[1], "#fff8e3", 1], [bts[1], bts[2], "#fff0e6", 2], [bts[2], maks, "#ffebeb", 3]]
+    .map(([a, z, c, n]) => `<rect x="${ki}" y="${Y(z)}" width="${ka - ki}" height="${Y(a) - Y(z)}" fill="${c}"/><text x="${ki + 4}" y="${Y(z) + 10}" class="zona">${NAMA[n]}</text>`).join("");
+  isiSvg += [0, ...bts].map((v) => `<text x="${ki - 4}" y="${Y(v) + 3}" text-anchor="end">${v}</text>`).join("");
+  isiSvg += [[ki, "start", awal], [(ki + ka) / 2, "middle", (awal + kini) / 2], [ka, "end", kini]].map(([x, a, t]) => `<text x="${x}" y="${bw + 14}" text-anchor="${a}">${jam(t)}</text>`).join("");
+  seri.forEach((s, i) => {
+    const titik = s.data.map((r) => [X(waktu(r)), Y(r.tma)]);
+    if (!titik.length) return;
+    // arsiran hanya untuk pos paling hulu agar garis lain tetap jelas
+    if (i === 0 && titik.length > 1) isiSvg += `<path d="${halus(titik)}L${titik.at(-1)[0]} ${bw}L${titik[0][0]} ${bw}Z" fill="${s.warna}" fill-opacity=".12"/>`;
+    const [x, y] = titik.at(-1);
+    isiSvg += `<path d="${halus(titik)}" fill="none" stroke="${s.warna}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${s.corak}"/><circle cx="${x}" cy="${y}" r="4" fill="${s.warna}" stroke="#fff" stroke-width="2"/>`;
+  });
+  const label = seri.filter((s) => s.data.length).map((s) => ({ s, v: s.data.at(-1).tma, y: Y(s.data.at(-1).tma) })).sort((a, b) => a.y - b.y);
+  label.forEach((l, i) => { if (i) l.y = Math.max(l.y, label[i - 1].y + 19); });
+  for (let i = label.length - 1, dasar = bw; i >= 0; i--) { label[i].y = Math.min(label[i].y, dasar); dasar = label[i].y - 19; }
+  isiSvg += label.map((l) => `<rect x="${ka + 8}" y="${l.y - 9}" width="34" height="18" rx="9" fill="${l.s.warna}"/><text x="${ka + 25}" y="${l.y + 4}" text-anchor="middle" class="ujung">${l.v}</text>`).join("");
+  const legenda = seri.map((s) => {
+    const x = terkini(laporan, s.p);
+    return `<div><svg width="26" height="6" aria-hidden="true"><path d="M2 3H24" stroke="${s.warna}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${s.corak}"/></svg><span>${esc(s.p.name)}<small class="${x && basi(s.p, x) ? "telat" : "muted"}">${x ? `${tgl(x.waktu)}${basi(s.p, x) ? " · terlambat" : ""}${x.cek ? "" : " · belum diverifikasi"}` : "belum ada laporan"}</small></span><b>${x ? x.tma + " cm" : "-"}</b></div>`;
+  }).join("");
+  const beda = !g.daftar.every((p) => String(batas(p)) === String(bts));
+  return `<svg class="grafik-admin" viewBox="0 0 342 210" width="100%" role="img" aria-label="Grafik 12 jam ${esc(g.nama)}">${isiSvg}</svg><div class="legenda-das">${legenda}</div>${beda ? `<p class="muted">Batas tiap pos berbeda. Zona warna mengikuti ${esc(acuan.name)}.</p>` : ""}`;
 }
 function kartuDas() {
   return kelompokDas().map((g) => {
-    const data = g.daftar.map((p) => ({ p, x: terkini(laporan, p) }));
-    const level = Math.max(0, ...data.filter((d) => d.x).map((d) => tingkat(d.p, d.x.tma)));
-    const puncak = data.find((d) => d.x && tingkat(d.p, d.x.tma) === level);
-    const lengkap = data.every((d) => d.x && !basi(d.p, d.x));
-    const st = level ? calcStatus(puncak.x.tma, puncak.p) : lengkap ? "AMAN" : "KOSONG";
-    const ket = `${g.daftar.length} pos · ${level ? "hulu ke hilir" : lengkap ? "semua aman" : "data belum lengkap"}`;
-    return { level, html: `<details class="card das s-${st}" data-kunci="${g.id}" data-level="${level}" ${terbuka(g.id, level) ? "open" : ""}><summary><span><h3>${esc(g.nama)}</h3><span class="muted">${ket}</span></span><span class="pill ${st}">${st === "KOSONG" ? "BELUM LENGKAP" : st}</span></summary>${g.daftar.map(barisPos).join("")}</details>` };
+    const k = kondisi(g.daftar);
+    const n = k.data.filter((d) => d.x && tingkat(d.p, d.x.tma)).length;
+    const ket = `${g.daftar.length} pos · ${n ? `${n} pos Siaga ke atas` : k.lengkap ? "semua aman" : "data belum lengkap"}`;
+    const ringkas = `${k.level ? `<span class="tanda-bahaya">${gambarIkon(IKON.bahaya, 28)}</span>` : ""}<span class="nama-das"><h3>${esc(g.nama)}</h3><small>${ket}</small></span><span class="pill ${k.status}">${judulStatus(k.status)}</span>`;
+    return { level: k.level, html: kartuLipat(g.id, k.level, `card das s-${k.status}${k.level ? " bahaya" : ""}`, ringkas, `<div class="das-isi">${grafikDasAdmin(g, k)}</div>`) };
   }).sort((a, b) => b.level - a.level).map((k) => k.html).join("") || '<div class="card tenang">Belum ada pos. Tambahkan di Kelola.</div>';
 }
-function berandaAdmin(hulu) {
-  const data = pos.map((p) => ({ p, x: terkini(laporan, p) }));
-  const ada = data.filter((d) => d.x);
-  const level = Math.max(0, ...ada.map((d) => tingkat(d.p, d.x.tma)));
-  const puncak = ada.find((d) => tingkat(d.p, d.x.tma) === level);
-  const lengkap = data.length && data.every((d) => d.x && !basi(d.p, d.x));
-  const st = level ? calcStatus(puncak.x.tma, puncak.p) : lengkap ? "AMAN" : "KOSONG";
-  const jumlah = Object.keys(NAMA_STATUS).map((k) => [k, data.filter((d) => kelas(d.p, d.x) === k).length]).filter(([, n]) => n);
+function berandaAdmin() {
   const antre = laporan.filter((r) => r.statusVerifikasi === "pending");
-  const telat = ada.filter((d) => basi(d.p, d.x));
-  const judul = (t) => `<h2 class="judul">${t}</h2>`;
-  const aksi = (ikon, label, atribut) => `<button type="button" class="aksi-${ikon}" ${atribut}><span>${gambarIkon(IKON_AKSI[ikon])}</span>${label}</button>`;
-  const tanggal = pilihBerkas ? `<div class="card bagikan"><label for="tglLaporan">Tanggal laporan ${pilihBerkas === "pdf" ? "PDF" : "Excel"}<input id="tglLaporan" type="date" max="${hariIni()}" value="${tanggalLaporan || hariIni()}"></label>
-    <button type="button" class="btn-primary" data-bagikan="${pilihBerkas}">${pilihBerkas === "pdf" ? "Bagikan PDF" : "Unduh Excel"}</button></div>` : "";
-  return `<div class="beranda adm">
-    <section class="status s-${st}"><div class="r"><span>${new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span><span>Dilihat pukul ${jam(Date.now())}</span></div>
-      <span>Status tertinggi</span><strong>${st === "KOSONG" ? "BELUM LENGKAP" : st}</strong>
-      <div class="jumlah">${jumlah.map(([k, n]) => `<span class="pill ${k}">${n} ${NAMA_STATUS[k]}</span>`).join("")}</div></section>
-    <div class="card aksi">${aksi("wa", "WA", 'data-bagikan="wa" aria-label="Bagikan ke WhatsApp"')}${aksi("pdf", "PDF", `data-pilih="pdf" aria-expanded="${pilihBerkas === "pdf"}"`)}${aksi("excel", "Excel", `data-pilih="excel" aria-expanded="${pilihBerkas === "excel"}"`)}${aksi("peta", "Peta", 'data-hal="Peta"')}</div>
-    ${tanggal}
-    ${judul("Peringatan dari hulu")}${hulu.map((h) => `<div class="card awas-box"><span class="muted">Untuk ${esc(h.untuk.name)}</span><br>${teksAwas(h)}</div>`).join("") || '<div class="card tenang">Tidak ada peringatan dari pos hulu. Ini bukan jaminan aman: hujan lokal tetap bisa menaikkan air.</div>'}
-    ${judul("Perlu tindakan")}
-    ${antre.length ? `<div class="card r"><b>📝 Menunggu verifikasi</b><span class="pill KOSONG">${antre.length}</span></div>${antre.map((r) => itemLaporan(r, true)).join("")}` : ""}
-    ${telat.length ? `<details class="card lipat" data-kunci="telat" data-level="0" ${terbuka("telat", 0) ? "open" : ""}><summary><span>⏰ Terlambat melapor</span><span class="pill KOSONG">${telat.length}</span></summary>${telat.map((d) => `<div class="pos r"><b>${esc(d.p.name)}</b><span class="telat">${menitLalu(d.x)} menit lalu</span></div>`).join("")}</details>` : ""}
-    ${antre.length || telat.length ? "" : '<div class="card tenang">Tidak ada antrean verifikasi atau laporan terlambat.</div>'}
-    ${judul("Kondisi per DAS")}${kartuDas()}
-    <p class="muted legenda">Garis pada batang: batas Siaga, Waspada, dan Awas tiap pos.</p></div>`;
+  const telat = pos.map((p) => ({ p, x: terkini(laporan, p) })).filter((d) => d.x && basi(d.p, d.x));
+  return `<div class="beranda adm">${kartuStatus()}${kartuWa()}
+    ${antre.length ? kartuLipat("antre", 0, "card lipat", `<span>${antre.length} laporan menunggu verifikasi</span><span class="periksa">Periksa</span>`, antre.map((r) => itemLaporan(r, true)).join("")) : ""}
+    ${telat.length ? kartuLipat("telat", 0, "card lipat", `<span>${telat.length} pos terlambat melapor</span>`, telat.map((d) => `<div class="baris-hapus"><span>${esc(d.p.name)}</span><span class="telat">sejak ${tgl(d.x.waktu)}</span></div>`).join("")) : ""}
+    <h2 class="judul">Grafik 12 jam per DAS</h2>${kartuDas()}</div>`;
 }
 // catat kartu yang dibuka/ditutup (klik terjadi sebelum status "open" berubah)
 document.addEventListener("click", (e) => {
   const d = e.target.closest("summary")?.parentElement;
   if (d?.dataset.kunci) pilihanBuka.set(d.dataset.kunci, { buka: !d.open, level: Number(d.dataset.level) });
 });
+
+/* ---------- TAB LAPORAN (admin) ---------- */
+let arsip = { tanggal: "", data: [] }; // laporan tanggal terpilih yang sudah diambil dari server
+async function muatArsip() {
+  const tanggal = tanggalLaporan || hariIni();
+  if (arsip.tanggal === tanggal) return;
+  arsip = { tanggal, data: [] };
+  try {
+    const data = await laporanTanggal(tanggal);
+    if (arsip.tanggal !== tanggal) return;
+    arsip.data = data;
+    if (hal === "Laporan") tampil();
+  } catch (err) { arsip.tanggal = ""; galat(err); }
+}
+function halamanLaporan() {
+  const tanggal = tanggalLaporan || hariIni();
+  // gabung dengan data langsung supaya laporan yang baru masuk ikut tampil
+  const m = new Map((arsip.tanggal === tanggal ? arsip.data : []).map((r) => [r.id, r]));
+  laporan.filter((r) => new Date(waktu(r)).toLocaleDateString("en-CA") === tanggal).forEach((r) => m.set(r.id, r));
+  const data = [...m.values()].sort((a, b) => waktu(b) - waktu(a));
+  const tabel = kelompokDas().map((g) => `<div class="card pratinjau"><h3>${esc(g.nama)}</h3><table><tr><th>Pos</th><th>Jam</th><th>cm</th><th>Status</th></tr>${g.daftar.map((p) => {
+    const r = data.find((x) => x.posId === p.id && x.statusVerifikasi !== "revision");
+    return `<tr><td>${esc(p.name)}</td><td>${r ? jam(waktu(r)) : "-"}</td><td><b>${r ? esc(r.tma) : "-"}</b></td><td>${pil(p, r?.tma)}</td></tr>`;
+  }).join("")}</table></div>`).join("");
+  return `<div class="beranda"><div class="card"><h2>Laporan TMA</h2><label for="tglLaporan">Tanggal laporan</label><input id="tglLaporan" type="date" max="${hariIni()}" value="${tanggal}"></div>${tabel}
+    <div class="unduh"><button type="button" class="u-pdf" data-bagikan="pdf">Bagikan PDF</button><button type="button" class="u-excel" data-bagikan="excel">Unduh Excel</button><button type="button" class="u-csv" data-bagikan="csv">Unduh CSV</button></div></div>`;
+}
 
 /* ---------- BAGIKAN LAPORAN (admin) ---------- */
 const hariIni = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD menurut jam perangkat
@@ -997,6 +1063,7 @@ async function bagikan(jenis) {
   if (jenis === "wa") { window.open("https://wa.me/?text=" + encodeURIComponent(teksWa()), "_blank", "noopener"); return; }
   const tanggal = tanggalLaporan || hariIni();
   const model = modelLaporan(tanggal, await laporanTanggal(tanggal));
+  if (jenis === "csv") return unduh(buatCsv(model), `laporan-tma-${tanggal}.csv`);
   if (jenis === "excel") return unduh(buatXlsx(model), `laporan-tma-${tanggal}.xlsx`);
   const nama = `laporan-tma-${tanggal}.pdf`, blob = buatPdf(model), file = new File([blob], nama, { type: blob.type });
   if (navigator.canShare?.({ files: [file] })) {
@@ -1005,4 +1072,4 @@ async function bagikan(jenis) {
   }
   unduh(blob, nama);
 }
-document.addEventListener("change", (e) => { if (e.target.id === "tglLaporan") tanggalLaporan = e.target.value; });
+document.addEventListener("change", (e) => { if (e.target.id === "tglLaporan") { tanggalLaporan = e.target.value; e.target.blur(); tampil(); } });
