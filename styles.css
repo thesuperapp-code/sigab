@@ -132,3 +132,8 @@ button:focus-visible{outline:3px solid #0b57c466;outline-offset:2px}
 .btn-hapus.lebar{width:100%;margin:8px 0}
 .baris-hapus{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0 0;margin-top:10px;border-top:1px solid var(--line)}
 .baris-hapus span{min-width:0;overflow-wrap:anywhere}
+
+/* ---------- PASANG APLIKASI ---------- */
+#pasang{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:1500;max-width:596px;margin:auto;display:flex;align-items:center;gap:10px;padding:10px 12px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 30px #1b124540;font-size:13px}
+#pasang span{flex:1;min-width:0}#pasang img{flex:none}
+#btnNanti{background:none;color:var(--muted);padding:8px}
