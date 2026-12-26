@@ -44,6 +44,13 @@ export function peringatan(pos, laporan, posId) {
   }).filter(Boolean).sort((a, b) => (a.tiba?.[0] ?? 0) - (b.tiba?.[0] ?? 0));
 }
 
+// Peringatan hulu dianggap data lama setelah 6 jam, atau 1 jam setelah perkiraan tiba bila itu lebih lambat
+export const dataLama = (h, kini = Date.now()) => kini > Math.max(h.x.waktu + 6 * 3600000, (h.tiba?.[1] ?? 0) + 3600000);
+
+// Angka yang perlu dipastikan: berubah 100 cm atau lebih dari laporan 6 jam terakhir, atau lebih dari 2x batas Awas
+export const janggal = (tma, p, x, kini = Date.now()) =>
+  (!!x && kini - x.waktu <= 6 * 3600000 && Math.abs(tma - x.tma) >= 100) || tma > 2 * batas(p)[2];
+
 // Sungai yang boleh dibaca pemantau: sungai posnya + sungai yang mengalir ke posnya
 export function aksesSungai(pos, posIds) {
   const set = new Set();

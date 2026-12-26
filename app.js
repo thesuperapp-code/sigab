@@ -1,5 +1,5 @@
 import { firebaseConfig } from "./firebase-config.js";
-import { NAMA, batas, tingkat, calcStatus, waktu, dataPos, terkini, tren, peringatan, diHulu, aksesSungai } from "./logika.js";
+import { NAMA, batas, tingkat, calcStatus, waktu, dataPos, terkini, tren, peringatan, diHulu, aksesSungai, dataLama, janggal } from "./logika.js?v=2";
 import { buatXlsx, buatPdf } from "./laporan.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -199,10 +199,11 @@ function umur(p, x) {
   return `<span class="${telat ? "telat" : "muted"}">${tgl(x.waktu)}, ${m} menit lalu${telat ? " · laporan terlambat" : ""}${x.oleh ? " · " + esc(x.oleh) : ""}${x.cek ? "" : " · belum diverifikasi"}</span>`;
 }
 function teksAwas(h) {
+  if (dataLama(h)) return `🕓 <b>DATA LAMA</b> · <b>${esc(h.p.name)}</b> terakhir dilaporkan ${calcStatus(h.x.tma, h.p)}, ${h.x.tma} cm pada ${tgl(h.x.waktu)}${h.x.cek ? "" : " (belum diverifikasi)"}. Kondisi sekarang <b>belum diketahui</b>, segera cek ke pos tersebut.`;
   const eta = !h.tiba ? "Waktu tiba <b>belum diketahui</b>, bersiap dari sekarang."
     : Date.now() > h.tiba[1] ? "Perkiraan waktu tiba sudah lewat, tetap waspada."
     : `Perkiraan tiba ${jam(h.tiba[0])}–${jam(h.tiba[1])}${h.uji ? " (perkiraan awal, belum teruji)" : ""}.`;
-  return `⚠️ <b>${esc(h.p.name)}</b> ${calcStatus(h.x.tma, h.p)}, ${h.x.tma} cm, ${tren(h.x)} (${jam(h.x.waktu)}${h.x.cek ? "" : ", belum diverifikasi"}). ${eta}`;
+  return `⚠️ <b>${esc(h.p.name)}</b> ${calcStatus(h.x.tma, h.p)}, ${h.x.tma} cm, ${tren(h.x)} (${tgl(h.x.waktu)}${h.x.cek ? "" : ", belum diverifikasi"}). ${eta}`;
 }
 function papan(p, x) {
   const t = x?.tma ?? 0, maks = Math.max(250, Math.ceil(t / 50) * 50);
@@ -327,6 +328,10 @@ function segarkan() {
   if (hal === "Lapor" || (hal === "Kelola" && sedangIsi) || document.activeElement?.id === "tglLaporan") return;
   tampil();
 }
+// umur laporan dan status "terlambat" berubah walau tidak ada data baru
+const perbaruiWaktu = () => { if (!document.hidden && (hal === "Beranda" || hal === "Grafik")) segarkan(); };
+setInterval(perbaruiWaktu, 60000);
+document.addEventListener("visibilitychange", perbaruiWaktu);
 function isiPilihanPos() {
   const s = el("posSelect"), lama = s.value;
   s.innerHTML = admin() ? "" : posSaya().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
@@ -608,7 +613,13 @@ el("laporanForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const tombol = e.submitter, p = cari(el("posSelect").value);
   if (!p?.sungaiId) { el("formMsg").textContent = "Pos belum diatur admin (belum masuk sungai)."; return; }
-  const diamati = Timestamp.now(), tma = Number(el("inpTma").value);
+  const tma = Number(el("inpTma").value), akhir = terkini(laporan, p);
+  if (janggal(tma, p, akhir) && !confirm(`Periksa lagi angka TMA.\n\nPos: ${p.name}\nAnda mengisi: ${tma} cm${akhir ? `\nLaporan terakhir: ${akhir.tma} cm (${tgl(akhir.waktu)})` : ""}\n\nKirim angka ${tma} cm?`)) {
+    el("formMsg").textContent = "Laporan belum dikirim. Periksa angka TMA.";
+    el("inpTma").focus();
+    return;
+  }
+  const diamati = Timestamp.now();
   if (tombol) tombol.disabled = true;
   el("formMsg").textContent = "Menyiapkan laporan...";
   try {
@@ -634,6 +645,7 @@ el("laporanForm").addEventListener("submit", async (e) => {
       (err) => { el("formMsg").textContent = "Gagal kirim: " + err.message; }
     );
     el("inpTma").value = ""; el("inpNote").value = "";
+    el("inpRain").value = "0"; el("inpCondition").value = "Normal";
     hapusFoto();
   } catch (err) {
     el("formMsg").textContent = "Gagal kirim: " + err.message;
@@ -890,7 +902,7 @@ function berandaAdmin(hulu) {
   const tanggal = pilihBerkas ? `<div class="card bagikan"><label for="tglLaporan">Tanggal laporan ${pilihBerkas === "pdf" ? "PDF" : "Excel"}<input id="tglLaporan" type="date" max="${hariIni()}" value="${tanggalLaporan || hariIni()}"></label>
     <button type="button" class="btn-primary" data-bagikan="${pilihBerkas}">${pilihBerkas === "pdf" ? "Bagikan PDF" : "Unduh Excel"}</button></div>` : "";
   return `<div class="beranda adm">
-    <section class="status s-${st}"><div class="r"><span>${new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span><span>Diperbarui ${jam(Date.now())}</span></div>
+    <section class="status s-${st}"><div class="r"><span>${new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span><span>Dilihat pukul ${jam(Date.now())}</span></div>
       <span>Status tertinggi</span><strong>${st === "KOSONG" ? "BELUM LENGKAP" : st}</strong>
       <div class="jumlah">${jumlah.map(([k, n]) => `<span class="pill ${k}">${n} ${NAMA_STATUS[k]}</span>`).join("")}</div></section>
     <div class="card aksi">${aksi("wa", "WA", 'data-bagikan="wa" aria-label="Bagikan ke WhatsApp"')}${aksi("pdf", "PDF", `data-pilih="pdf" aria-expanded="${pilihBerkas === "pdf"}"`)}${aksi("excel", "Excel", `data-pilih="excel" aria-expanded="${pilihBerkas === "excel"}"`)}${aksi("peta", "Peta", 'data-hal="Peta"')}</div>
