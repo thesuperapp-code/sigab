@@ -28,6 +28,7 @@ const sumber = { pos: new Map(), laporan: new Map() };
 const foto = new Map();
 
 const admin = () => profil?.role === "admin";
+const akses = (daftar, posIds) => aksesSungai(daftar, posIds).filter(Boolean);
 const cari = (id) => pos.find((p) => p.id === id);
 const posSaya = () => (admin() ? pos : (profil.posIds || []).map(cari).filter(Boolean));
 function terlihat() {
@@ -147,7 +148,7 @@ function mulaiDengar() {
   if (admin()) {
     dengar(P, (a) => gabung("pos", "semua", a));
     dengar(query(L, orderBy("createdAt", "desc"), limit(300)), (a) => gabung("laporan", "semua", a));
-    dengar(collection(db, "users"), (a) => { petugas = a; });
+    dengar(collection(db, "users"), (a) => { petugas = a.filter((u) => !u.dihapus); });
   } else {
     (profil.sungaiIds || []).forEach((sid) => {
       dengar(query(P, where("sungaiId", "==", sid)), (a) => gabung("pos", sid, a));
@@ -293,7 +294,7 @@ const halaman = {
   },
   Riwayat() {
     const ids = new Set(terlihat().map((p) => p.id));
-    return laporan.filter((r) => ids.has(r.posId) || r.uid === user.uid).slice(0, 50).map((r) => itemLaporan(r, false)).join("") || '<div class="card">Belum ada laporan.</div>';
+    return laporan.filter((r) => admin() || ids.has(r.posId) || r.uid === user.uid).slice(0, 50).map((r) => itemLaporan(r, false)).join("") || '<div class="card">Belum ada laporan.</div>';
   },
   Kelola() {
     const opsi = (dipilih) => '<option value="">- pilih -</option>' + sungai.map((s) => `<option value="${s.id}" ${s.id === dipilih ? "selected" : ""}>${esc(s.nama)}</option>`).join("");
@@ -307,11 +308,12 @@ const halaman = {
       <div class="row"><label>Lintang<input name="lat" type="number" step="any" min="-90" max="90" value="${p?.lat ?? ""}"></label><label>Bujur<input name="lng" type="number" step="any" min="-180" max="180" value="${p?.lng ?? ""}"></label></div>
       <button class="btn-primary">Simpan pos</button></form>`;
     const cek = (dipilih) => pos.map((p) => `<label class="cek"><input type="checkbox" name="posIds" value="${p.id}" ${dipilih.includes(p.id) ? "checked" : ""}>${esc(p.name)}</label>`).join("");
-    return `<div class="card"><h2>Tambah sungai</h2><form data-form="sungai"><input name="nama" required placeholder="Nama sungai"><button class="btn-primary">Simpan</button></form></div>
+    return `<div class="card"><h2>Tambah sungai</h2><form data-form="sungai"><input name="nama" required placeholder="Nama sungai"><button class="btn-primary">Simpan</button></form>
+      ${sungai.map((r) => `<div class="baris-hapus"><span>${esc(r.nama)} <small class="muted">${pos.filter((p) => p.sungaiId === r.id).length} pos</small></span><button type="button" class="btn-hapus" data-hapus="sungai" data-id="${r.id}">Hapus</button></div>`).join("")}</div>
       <div class="card"><h2>Wilayah pantau</h2><details><summary>+ Tambah pos baru</summary>${formPos()}</details>
-      ${pos.map((p) => `<details><summary>${esc(p.name)}${p.sungaiId ? "" : " (belum masuk sungai)"}</summary>${formPos(p)}</details>`).join("")}</div>
+      ${pos.map((p) => `<details><summary>${esc(p.name)}${p.sungaiId ? "" : " (belum masuk sungai)"}</summary>${formPos(p)}${p.sungaiId ? "" : `<button type="button" class="btn-hapus lebar" data-hapus="pos" data-id="${p.id}">Hapus pos ini</button>`}</details>`).join("")}</div>
       <div class="card"><h2>Tambah pemantau</h2><form data-form="baru"><input name="name" required placeholder="Nama"><input name="email" type="email" required placeholder="Email" autocomplete="off"><input name="password" type="password" minlength="6" required placeholder="Kata sandi awal (min. 6)" autocomplete="new-password">${cek([])}<button class="btn-primary">Buat akun</button></form></div>
-      <div class="card"><h2>Penugasan</h2>${petugas.filter((u) => u.role !== "admin").map((u) => `<details><summary>${esc(u.name || u.id)}${u.aktif === false ? " (nonaktif)" : ""}</summary><form data-form="tugas" data-id="${u.id}">${cek(u.posIds || (u.posId ? [u.posId] : []))}<label class="cek"><input type="checkbox" name="aktif" ${u.aktif === false ? "" : "checked"}>Akun aktif</label><button class="btn-primary">Simpan</button></form></details>`).join("") || '<p class="muted">Belum ada pemantau.</p>'}</div>`;
+      <div class="card"><h2>Penugasan</h2>${petugas.filter((u) => u.role !== "admin").map((u) => `<details><summary>${esc(u.name || u.id)}${u.aktif === false ? " (nonaktif)" : ""}</summary><form data-form="tugas" data-id="${u.id}">${cek(u.posIds || (u.posId ? [u.posId] : []))}<label class="cek"><input type="checkbox" name="aktif" ${u.aktif === false ? "" : "checked"}>Akun aktif</label><button class="btn-primary">Simpan</button></form><button type="button" class="btn-hapus lebar" data-hapus="pemantau" data-id="${u.id}">Hapus pemantau</button></details>`).join("") || '<p class="muted">Belum ada pemantau.</p>'}</div>`;
   }
 };
 
@@ -550,6 +552,40 @@ el("laporanForm").addEventListener("submit", async (e) => {
   if (tombol) tombol.disabled = false;
 });
 
+/* ---------- HAPUS (admin) ---------- */
+// pemantau yang aksesnya berubah ikut diperbarui dalam batch yang sama
+function perbaruiAkses(batch, daftarPos, buang) {
+  petugas.filter((u) => u.role !== "admin").forEach((u) => {
+    const posIds = (u.posIds || (u.posId ? [u.posId] : [])).filter((id) => id !== buang);
+    batch.update(doc(db, "users", u.id), { posIds, sungaiIds: akses(daftarPos, posIds) });
+  });
+}
+async function hapus(jenis, id) {
+  if (!admin()) return;
+  const batch = writeBatch(db);
+  if (jenis === "sungai") {
+    const s = sungai.find((x) => x.id === id), kena = pos.filter((p) => p.sungaiId === id);
+    if (!s || !confirm(`Hapus sungai "${s.nama}"?` + (kena.length ? `\n${kena.length} pos di sungai ini akan pindah ke "Belum masuk sungai". Pemantau tidak bisa mengirim laporan untuk pos tersebut sampai dipindahkan ke sungai lain.` : ""))) return;
+    kena.forEach((p) => batch.update(doc(db, "pos_pantau", p.id), { sungaiId: null }));
+    perbaruiAkses(batch, pos.map((p) => (p.sungaiId === id ? { ...p, sungaiId: null } : p)));
+    batch.delete(doc(db, "sungai", id));
+  } else if (jenis === "pos") {
+    const p = cari(id);
+    if (!p || p.sungaiId || !confirm(`Hapus pos "${p.name}"?\nRiwayat laporannya tetap disimpan. Tindakan ini tidak bisa dibatalkan.`)) return;
+    pos.filter((q) => q.hilirId === id).forEach((q) => batch.update(doc(db, "pos_pantau", q.id), { hilirId: null }));
+    perbaruiAkses(batch, pos.filter((q) => q.id !== id).map((q) => (q.hilirId === id ? { ...q, hilirId: null } : q)), id);
+    batch.delete(doc(db, "pos_pantau", id));
+  } else if (jenis === "pemantau") {
+    const u = petugas.find((x) => x.id === id);
+    if (!u || u.role === "admin" || !confirm(`Hapus pemantau "${u.name || u.id}"?\nAkun ini tidak bisa masuk lagi. Laporan yang pernah dikirim tetap disimpan.`)) return;
+    // akun login tidak bisa dihapus dari aplikasi, jadi ditandai dihapus dan dicabut aksesnya
+    batch.update(doc(db, "users", id), { dihapus: true, aktif: false, posIds: [], sungaiIds: [] });
+  }
+  await batch.commit();
+  el("galat").classList.add("hidden");
+  tampil();
+}
+
 /* ---------- AKSI ---------- */
 ["pointerover", "click", "focusin"].forEach((n) => document.addEventListener(n, (e) => {
   const info = e.target.dataset?.info;
@@ -561,7 +597,8 @@ document.addEventListener("click", async (e) => {
   if (!b || !profil) return;
   const d = b.dataset;
   try {
-    if (d.hal) tampil(d.hal);
+    if (d.hapus) { b.disabled = true; try { await hapus(d.hapus, d.id); } finally { b.disabled = false; } }
+    else if (d.hal) tampil(d.hal);
     else if (d.lapor) { tampil("Lapor"); el("posSelect").value = d.lapor; }
     else if (d.grafik) { grafikPos = d.grafik; tampil("Grafik"); }
     else if (d.foto) {
@@ -594,7 +631,7 @@ document.addEventListener("submit", async (e) => {
     if (f.dataset.form === "baru") await buatPemantau(v, data.getAll("posIds"));
     if (f.dataset.form === "tugas") {
       const posIds = data.getAll("posIds");
-      await updateDoc(doc(db, "users", f.dataset.id), { posIds, sungaiIds: aksesSungai(pos, posIds), aktif: data.has("aktif") });
+      await updateDoc(doc(db, "users", f.dataset.id), { posIds, sungaiIds: akses(pos, posIds), aktif: data.has("aktif") });
     }
     el("galat").classList.add("hidden");
     f.reset(); tampil();
@@ -637,7 +674,7 @@ async function simpanPos(id, v) {
   const baru = [...pos.filter((q) => q.id !== ref.id), { ...lama, ...p, id: ref.id }];
   for (const u of petugas.filter((x) => x.role !== "admin")) {
     const posIds = u.posIds || (u.posId ? [u.posId] : []);
-    await updateDoc(doc(db, "users", u.id), { posIds, sungaiIds: aksesSungai(baru, posIds) });
+    await updateDoc(doc(db, "users", u.id), { posIds, sungaiIds: akses(baru, posIds) });
   }
 }
 
@@ -646,9 +683,12 @@ let kedua = null;
 async function buatPemantau(v, posIds) {
   kedua ||= getAuth(initializeApp(firebaseConfig, "pembuat-akun"));
   await setPersistence(kedua, inMemoryPersistence);
-  const { user: u } = await createUserWithEmailAndPassword(kedua, v("email"), v("password"));
+  const { user: u } = await createUserWithEmailAndPassword(kedua, v("email"), v("password")).catch((err) => {
+    if (err.code === "auth/email-already-in-use") throw new Error("Email ini sudah punya akun. Jika bekas pemantau yang dihapus, hapus dulu di Firebase Console > Authentication.");
+    throw err;
+  });
   try {
-    await setDoc(doc(db, "users", u.uid), { name: v("name"), email: v("email"), role: "pemantau", posIds, sungaiIds: aksesSungai(pos, posIds), aktif: true });
+    await setDoc(doc(db, "users", u.uid), { name: v("name"), email: v("email"), role: "pemantau", posIds, sungaiIds: akses(pos, posIds), aktif: true });
   } catch (err) {
     await u.delete();
     throw err;
