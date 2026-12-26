@@ -4,8 +4,9 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:Nunito,system-ui
 .hidden{display:none!important}
 .topbar{background:var(--u);color:#fff;padding:14px 16px 54px}
 .atas{display:flex;justify-content:space-between;align-items:center;gap:8px;max-width:620px;margin:auto}
-.topbar h1{margin:0;font-size:20px}.topbar small{display:block;color:#d8d2f5;font-size:12px}
+.topbar h1{margin:0;font-size:20px}.topbar small{display:block;color:#d8d2f5;font-size:11px;line-height:1.35}
 .kanan{display:flex;gap:8px;align-items:center}
+.merek{display:flex;gap:10px;align-items:center;min-width:0}.merek img{flex:none;width:42px;height:42px;padding:4px;background:#fff;border-radius:12px}
 .badge{background:#ffffff2b;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:800;text-transform:uppercase}
 nav{display:flex;justify-content:center;flex-wrap:wrap;gap:4px;margin-top:12px}
 nav button{background:none;color:#fff;border-bottom:3px solid transparent;padding:8px 10px;font-size:13px}
