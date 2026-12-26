@@ -224,3 +224,37 @@ body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
 .pratinjau td,.pratinjau th{font-size:13px}
 .unduh button{display:block;width:100%;min-height:48px;margin-bottom:8px;color:#fff}
 .u-pdf{background:#a32015}.u-excel{background:#1d6f42}.u-csv{background:var(--u)}
+
+/* ---------- KELOLA (admin) ---------- */
+.kelola .card{border:1px solid var(--line)}
+.kelola summary{list-style:none;min-height:44px;display:flex;align-items:center;gap:10px}
+.kelola summary::-webkit-details-marker{display:none}
+.kelola h3{margin:0;overflow-wrap:anywhere}
+.k-kepala{display:flex;align-items:center;gap:6px;margin-bottom:8px}.k-kepala>div{flex:1;min-width:0}
+.k-kecil{display:flex;align-items:center;min-height:38px;padding:6px 10px;font-size:13px}
+.k-pos,.k-urut{border-top:1px solid var(--line)}
+.k-urut{display:flex;align-items:center;gap:10px;padding:8px 0}
+.k-pos[open]{padding-bottom:4px}
+.k-no{display:flex;align-items:center;justify-content:center;width:26px;height:26px;flex:none;border-radius:50%;background:#eeebfa;color:var(--u);font-size:12px;font-weight:700}
+.k-avatar{width:38px;height:38px}
+.k-nama{flex:1;min-width:0;overflow-wrap:anywhere}.k-nama small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.k-nama small.telat,.k-nama .telat{color:#b42318;font-weight:700}.k-nama small.k-aktif{color:#126b32}
+.k-kurang{color:#8a3800}
+.k-ubah{color:var(--u);font-size:12px;background:#eeebfa;border-radius:8px;padding:4px 10px}.k-pos[open]>summary>.k-ubah{background:var(--u);color:#fff}
+.k-panah{color:var(--muted)}details[open]>summary>.k-panah{transform:rotate(180deg)}
+.k-label{margin:12px 0 0;font-size:13px;font-weight:700}
+.k-batas label{border-radius:10px;padding:6px;text-align:center;font-weight:700}
+.k-batas input{text-align:center;font-weight:700;padding:8px 4px}
+.k-sub{margin-top:8px;border-bottom:1px solid var(--line)}.k-sub>summary>span:first-child{flex:1}.k-sub[open]{padding-bottom:10px}
+.k-sub .row label,.kelola .row label{align-self:flex-end}
+.kelola .k-tambah:not(.card){margin-top:8px}
+.k-tambah>summary{justify-content:center;border:1px dashed #b9b0e0;border-radius:12px;color:var(--u)}
+.kelola .card.k-tambah{padding:8px}.kelola .card.k-tambah[open]{padding:8px 14px 14px}
+.k-cek{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.k-cek label.cek{display:flex;align-items:center;min-height:38px;margin:0;padding:6px 12px;border:1px solid #cfc9e8;border-radius:999px}
+.k-cek label.cek:has(:checked){background:#eeebfa;border-color:var(--u)}
+.k-saklar{display:flex;align-items:center;margin-top:12px}
+.k-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;font-weight:400;font-size:11px}
+.k-chips span{padding:2px 8px;border-radius:999px;background:#eeebfa}.k-chips em{color:var(--muted)}
+.k-lepas{border-left:5px solid #d9480f!important}
+.kelola .row .btn-ok,.kelola .row .btn-ghost{min-height:44px}

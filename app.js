@@ -99,7 +99,7 @@ function bersihkan() {
   unsubs.forEach((f) => f());
   unsubs = [];
   tunggu.clear();
-  tanggalLaporan = ""; arsip = { tanggal: "", data: [] }; pilihanBuka.clear(); urutanDraf.clear(); rentang = 6; dataGrafik = null;
+  tanggalLaporan = ""; arsip = { tanggal: "", data: [] }; pilihanBuka.clear(); urutanDraf.clear(); modeUrut.clear(); bukaKelola.clear(); tabKelola = "sungai"; rentang = 6; dataGrafik = null;
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
   sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
@@ -290,26 +290,7 @@ const halaman = {
     const ids = new Set(terlihat().map((p) => p.id));
     return laporan.filter((r) => admin() || ids.has(r.posId) || r.uid === user.uid).slice(0, 50).map((r) => itemLaporan(r, false)).join("") || '<div class="card">Belum ada laporan.</div>';
   },
-  Kelola() {
-    const opsi = (dipilih) => '<option value="">- pilih -</option>' + sungai.map((s) => `<option value="${s.id}" ${s.id === dipilih ? "selected" : ""}>${esc(s.nama)}</option>`).join("");
-    const formPos = (p) => `<form data-form="pos" data-id="${p?.id || ""}">
-      <label>Nama pos<input name="name" required value="${esc(p?.name)}"></label>
-      <label>Sungai<select name="sungaiId" required>${opsi(p?.sungaiId)}</select></label>
-      <label>Mengalir ke<select name="hilirId"><option value="">Tidak ada (paling hilir)</option>${pos.filter((q) => q.id !== p?.id).map((q) => `<option value="${q.id}" ${p?.hilirId === q.id ? "selected" : ""}>${esc(q.name)}</option>`).join("")}</select></label>
-      <div class="row">${["siaga", "waspada", "awas"].map((k, i) => `<label>${NAMA[i + 1]} (cm)<input name="${k}" type="number" min="1" required value="${batas(p)[i]}"></label>`).join("")}</div>
-      <div class="row"><label>Tempuh min (menit)<input name="tempuhMin" type="number" min="1" value="${p?.tempuhMin ?? ""}"></label><label>maks<input name="tempuhMaks" type="number" min="1" value="${p?.tempuhMaks ?? ""}"></label></div>
-      <label>Sumber angka tempuh<select name="tempuhSumber"><option value="warga">Perkiraan warga/petugas</option><option value="riwayat" ${p?.tempuhSumber === "riwayat" ? "selected" : ""}>Dihitung dari riwayat</option></select></label>
-      <div class="row"><label>Lintang<input name="lat" type="number" step="any" min="-90" max="90" value="${p?.lat ?? ""}"></label><label>Bujur<input name="lng" type="number" step="any" min="-180" max="180" value="${p?.lng ?? ""}"></label></div>
-      <button class="btn-primary">Simpan pos</button></form>`;
-    const cek = (dipilih) => pos.map((p) => `<label class="cek"><input type="checkbox" name="posIds" value="${p.id}" ${dipilih.includes(p.id) ? "checked" : ""}>${esc(p.name)}</label>`).join("");
-    return `<div class="card"><h2>Tambah sungai</h2><form data-form="sungai"><input name="nama" required placeholder="Nama sungai"><button class="btn-primary">Simpan</button></form>
-      ${sungai.map((r) => `<div class="baris-hapus"><span>${esc(r.nama)} <small class="muted">${pos.filter((p) => p.sungaiId === r.id).length} pos</small></span><button type="button" class="btn-hapus" data-hapus="sungai" data-id="${r.id}">Hapus</button></div>`).join("")}</div>
-      ${kartuUrutan()}
-      <div class="card"><h2>Wilayah pantau</h2><details><summary>+ Tambah pos baru</summary>${formPos()}</details>
-      ${pos.map((p) => `<details><summary>${esc(p.name)}${p.sungaiId ? "" : " (belum masuk sungai)"}</summary>${formPos(p)}${p.sungaiId ? "" : `<button type="button" class="btn-hapus lebar" data-hapus="pos" data-id="${p.id}">Hapus pos ini</button>`}</details>`).join("")}</div>
-      <div class="card"><h2>Tambah pemantau</h2><form data-form="baru"><input name="name" required placeholder="Nama"><input name="email" type="email" required placeholder="Email" autocomplete="off"><input name="password" type="password" minlength="6" required placeholder="Kata sandi awal (min. 6)" autocomplete="new-password">${cek([])}<button class="btn-primary">Buat akun</button></form></div>
-      <div class="card"><h2>Penugasan</h2>${petugas.filter((u) => u.role !== "admin").map((u) => `<details><summary>${esc(u.name || u.id)}${u.aktif === false ? " (nonaktif)" : ""}</summary><form data-form="tugas" data-id="${u.id}">${cek(u.posIds || (u.posId ? [u.posId] : []))}<label class="cek"><input type="checkbox" name="aktif" ${u.aktif === false ? "" : "checked"}>Akun aktif</label><button class="btn-primary">Simpan</button></form><button type="button" class="btn-hapus lebar" data-hapus="pemantau" data-id="${u.id}">Hapus pemantau</button></details>`).join("") || '<p class="muted">Belum ada pemantau.</p>'}</div>`;
-  }
+  Kelola: () => halamanKelola()
 };
 
 function tampil(tujuan = hal) {
@@ -675,9 +656,15 @@ async function hapus(jenis, id) {
     batch.delete(doc(db, "sungai", id));
   } else if (jenis === "pos") {
     const p = cari(id);
-    if (!p || p.sungaiId || !confirm(`Hapus pos "${p.name}"?\nRiwayat laporannya tetap disimpan. Tindakan ini tidak bisa dibatalkan.`)) return;
-    pos.filter((q) => q.hilirId === id).forEach((q) => batch.update(doc(db, "pos_pantau", q.id), { hilirId: null }));
-    perbaruiAkses(batch, pos.filter((q) => q.id !== id).map((q) => (q.hilirId === id ? { ...q, hilirId: null } : q)), id);
+    if (!p) return;
+    // pos di hulunya disambungkan ke pos hilirnya, agar peringatan banjir tetap sampai
+    const hilir = p.hilirId !== id ? cari(p.hilirId) : null;
+    const hulu = pos.filter((q) => q.hilirId === id && q.id !== id);
+    const pesan = !hulu.length ? "" : `\n${hulu.map((q) => q.name).join(", ")} ${hilir ? `akan tersambung ke ${hilir.name}` : "tidak lagi mengalir ke pos mana pun"}. Waktu tempuhnya dikosongkan dan perlu diisi lagi.`;
+    if (!confirm(`Hapus pos "${p.name}"?${pesan}\nRiwayat laporannya tetap disimpan. Tindakan ini tidak bisa dibatalkan.`)) return;
+    const ubah = new Map(hulu.map((q) => [q.id, { hilirId: hilir && hilir.id !== q.id ? hilir.id : null, tempuhMin: null, tempuhMaks: null }]));
+    ubah.forEach((u, qid) => batch.update(doc(db, "pos_pantau", qid), u));
+    perbaruiAkses(batch, pos.filter((q) => q.id !== id).map((q) => ({ ...q, ...ubah.get(q.id) })), id);
     batch.delete(doc(db, "pos_pantau", id));
   } else if (jenis === "pemantau") {
     const u = petugas.find((x) => x.id === id);
@@ -696,18 +683,92 @@ function urutanDas(g) {
   const asli = g.daftar.map((p) => p.id), draf = urutanDraf.get(g.id);
   return draf && draf.length === asli.length && draf.every((id) => asli.includes(id)) ? draf : asli;
 }
-function kartuUrutan() {
-  const grup = kelompokDas().filter((g) => g.id !== "tanpa" && g.daftar.length > 1);
-  if (!grup.length) return "";
-  return `<div class="card"><h2>Urutan aliran (hulu ke hilir)</h2><p class="muted">Susun dengan tombol panah, paling hulu di atas, lalu simpan.</p>${grup.map((g) => {
-    const ids = urutanDas(g);
-    const panah = (i, arah, mati) => `<button type="button" class="btn-ghost panah-urut" data-geser="${arah}" data-sungai="${g.id}" data-indeks="${i}" aria-label="${arah < 0 ? "Naikkan" : "Turunkan"} ${esc(cari(ids[i]).name)}" ${mati ? "disabled" : ""}>${arah < 0 ? "▲" : "▼"}</button>`;
-    return `<h3 class="nama-urut">${esc(g.nama)}</h3>${ids.map((id, i) => {
-      const p = cari(id), tersambung = i === ids.length - 1 || p.hilirId === ids[i + 1];
-      return `<div class="baris-hapus"><span>${i + 1}. ${esc(p.name)}${tersambung ? "" : ' <small class="telat">belum tersambung</small>'}</span><span class="tombol-urut">${panah(i, -1, i === 0)}${panah(i, 1, i === ids.length - 1)}</span></div>`;
-    }).join("")}<button type="button" class="btn-primary" data-urut="${g.id}">Simpan urutan</button>`;
-  }).join("")}</div>`;
+/* ---------- HALAMAN KELOLA (admin) ---------- */
+let tabKelola = "sungai";
+const modeUrut = new Set(); // sungai yang sedang diatur urutannya
+const bukaKelola = new Set(); // bagian yang sedang dibuka, agar tetap terbuka saat halaman digambar ulang
+const bagian = (kunci, kelasCss, ringkas, isiLipat) =>
+  `<details class="${kelasCss}" data-buka="${kunci}" ${bukaKelola.has(kunci) ? "open" : ""}><summary>${ringkas}</summary>${isiLipat}</details>`;
+const PANAH = '<span class="k-panah" aria-hidden="true">▾</span>';
+
+function formPos(p, sungaiAwal) {
+  const kunci = p?.id || "baru-" + (sungaiAwal || "");
+  const dipilih = p?.sungaiId || sungaiAwal;
+  return `<form data-form="pos" data-id="${p?.id || ""}">
+    <label>Nama pos<input name="name" required value="${esc(p?.name)}"></label>
+    <div class="row"><label>Sungai<select name="sungaiId" required><option value="">- pilih -</option>${sungai.map((s) => `<option value="${s.id}" ${s.id === dipilih ? "selected" : ""}>${esc(s.nama)}</option>`).join("")}</select></label>
+    <label>Mengalir ke<select name="hilirId"><option value="">Tidak ada (paling hilir)</option>${pos.filter((q) => q.id !== p?.id).map((q) => `<option value="${q.id}" ${p?.hilirId === q.id ? "selected" : ""}>${esc(q.name)}</option>`).join("")}</select></label></div>
+    <p class="k-label">Batas status (cm)</p>
+    <div class="row k-batas">${["siaga", "waspada", "awas"].map((k, i) => `<label class="${NAMA[i + 1]}">${NAMA[i + 1]}<input name="${k}" type="number" min="1" required value="${batas(p)[i]}"></label>`).join("")}</div>
+    ${bagian("tempuh-" + kunci, "k-sub", "<span>Waktu tempuh</span>" + PANAH, `<div class="row"><label>Min (menit)<input name="tempuhMin" type="number" min="1" value="${p?.tempuhMin ?? ""}"></label><label>Maks (menit)<input name="tempuhMaks" type="number" min="1" value="${p?.tempuhMaks ?? ""}"></label></div>
+      <label>Sumber angka tempuh<select name="tempuhSumber"><option value="warga">Perkiraan warga/petugas</option><option value="riwayat" ${p?.tempuhSumber === "riwayat" ? "selected" : ""}>Dihitung dari riwayat</option></select></label>`)}
+    ${bagian("lokasi-" + kunci, "k-sub", "<span>Lokasi peta</span>" + PANAH, `<div class="row"><label>Lintang<input name="lat" type="number" step="any" min="-90" max="90" value="${p?.lat ?? ""}"></label><label>Bujur<input name="lng" type="number" step="any" min="-180" max="180" value="${p?.lng ?? ""}"></label></div>`)}
+    <button class="btn-primary">Simpan pos</button></form>`;
 }
+function barisPos(p, nomor, ket) {
+  return bagian("pos-" + p.id, "k-pos", `<span class="k-no">${nomor}</span><span class="k-nama">${esc(p.name)}<small>${ket}</small></span><span class="k-ubah">Ubah</span>`,
+    `${formPos(p)}<button type="button" class="btn-hapus lebar" data-hapus="pos" data-id="${p.id}">Hapus pos ini</button>`);
+}
+const putus = ' <small class="telat">belum tersambung</small>';
+function kartuSungai(r) {
+  const daftar = pos.filter((p) => p.sungaiId === r.id).sort((a, b) => diHulu(pos, a.id).length - diHulu(pos, b.id).length);
+  const atur = daftar.length > 1 && modeUrut.has(r.id);
+  const ids = atur ? urutanDas({ id: r.id, daftar }) : daftar.map((p) => p.id);
+  const panah = (i, arah, mati) => `<button type="button" class="btn-ghost panah-urut" data-geser="${arah}" data-sungai="${r.id}" data-indeks="${i}" aria-label="${arah < 0 ? "Naikkan" : "Turunkan"} ${esc(cari(ids[i]).name)}" ${mati ? "disabled" : ""}>${arah < 0 ? "▲" : "▼"}</button>`;
+  const baris = ids.map((id, i) => {
+    const p = cari(id);
+    if (atur) return `<div class="k-urut"><span class="k-no">${i + 1}</span><span class="k-nama">${esc(p.name)}${i === ids.length - 1 || p.hilirId === ids[i + 1] ? "" : putus}</span><span class="tombol-urut">${panah(i, -1, i === 0)}${panah(i, 1, i === ids.length - 1)}</span></div>`;
+    const n = cari(p.hilirId);
+    const ket = n ? `↓ ke ${esc(n.name)} · ${p.tempuhMin > 0 ? `${p.tempuhMin}–${p.tempuhMaks} menit` : '<span class="k-kurang">waktu tempuh belum diisi</span>'}`
+      : i === ids.length - 1 ? "Paling hilir" : putus;
+    return barisPos(p, i + 1, ket);
+  }).join("");
+  const bawah = atur
+    ? `<p class="muted">Paling hulu di atas.</p><div class="row"><button type="button" class="btn-ghost" data-atur="${r.id}">Batal</button><button type="button" class="btn-ok" data-urut="${r.id}">Simpan urutan</button></div>`
+    : bagian("tambahpos-" + r.id, "k-tambah", "+ Tambah pos", formPos(null, r.id));
+  return `<div class="card"><div class="k-kepala"><div><h3>${esc(r.nama)}</h3><small class="muted">${daftar.length} pos, hulu ke hilir</small></div>
+    ${daftar.length > 1 && !atur ? `<button type="button" class="btn-ghost k-kecil" data-atur="${r.id}">Atur urutan</button>` : ""}
+    <button type="button" class="btn-hapus k-kecil" data-hapus="sungai" data-id="${r.id}" aria-label="Hapus sungai ${esc(r.nama)}">${gambarIkon("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", 18)}</button></div>
+    ${baris}${bawah}</div>`;
+}
+function halamanKelola() {
+  const ada = new Set(sungai.map((s) => s.id));
+  const lepas = pos.filter((p) => !ada.has(p.sungaiId));
+  const pemantau = petugas.filter((u) => u.role !== "admin");
+  const cek = (dipilih) => `<p class="k-label">Pos yang dipantau</p><div class="k-cek">${pos.map((p) => `<label class="cek"><input type="checkbox" name="posIds" value="${p.id}" ${dipilih.includes(p.id) ? "checked" : ""}><span>${esc(p.name)}</span></label>`).join("") || '<span class="muted">Belum ada pos.</span>'}</div>`;
+  const tab = (id, nama) => `<button type="button" data-tab="${id}" class="${tabKelola === id ? "on" : ""}" aria-pressed="${tabKelola === id}">${nama}</button>`;
+  const orang = (u) => {
+    const milik = u.posIds || (u.posId ? [u.posId] : []);
+    const nama = u.name || u.id;
+    const inisial = String(nama).trim().split(/\s+/).slice(0, 2).map((k) => k[0]).join("").toUpperCase();
+    return bagian("orang-" + u.id, "card k-orang",
+      `<span class="k-no k-avatar">${esc(inisial)}</span><span class="k-nama">${esc(nama)}<small class="${u.aktif === false ? "" : "k-aktif"}">${u.aktif === false ? "Nonaktif" : "Aktif"}</small><span class="k-chips">${milik.map(cari).filter(Boolean).map((p) => `<span>${esc(p.name)}</span>`).join("") || "<em>Belum ada tugas</em>"}</span></span>${PANAH}`,
+      `<form data-form="tugas" data-id="${u.id}">${cek(milik)}<label class="cek k-saklar"><input type="checkbox" name="aktif" ${u.aktif === false ? "" : "checked"}>Akun aktif</label><button class="btn-primary">Simpan</button></form><button type="button" class="btn-hapus lebar" data-hapus="pemantau" data-id="${u.id}">Hapus pemantau</button>`);
+  };
+  return `<div class="kelola"><div class="pilih-das">${tab("sungai", "Sungai &amp; pos")}${tab("pemantau", "Pemantau")}</div>
+    <div data-panel="sungai" class="${tabKelola === "sungai" ? "" : "hidden"}">
+      ${sungai.map(kartuSungai).join("")}
+      ${lepas.length ? `<div class="card k-lepas"><h3>Belum masuk sungai</h3><small class="muted">Buka pos, lalu pilih sungainya.</small>${lepas.map((p) => barisPos(p, "!", "Pemantau belum bisa mengirim laporan")).join("")}</div>` : ""}
+      ${bagian("tambahsungai", "card k-tambah", "+ Tambah sungai", '<form data-form="sungai"><label>Nama sungai<input name="nama" required></label><button class="btn-primary">Simpan</button></form>')}
+    </div>
+    <div data-panel="pemantau" class="${tabKelola === "pemantau" ? "" : "hidden"}">
+      ${bagian("tambahorang", "card k-tambah", "+ Tambah pemantau", `<form data-form="baru"><label>Nama<input name="name" required></label><label>Email<input name="email" type="email" required autocomplete="off"></label><label>Kata sandi awal (min. 6)<input name="password" type="password" minlength="6" required autocomplete="new-password"></label>${cek([])}<button class="btn-primary">Buat akun</button></form>`)}
+      ${pemantau.map(orang).join("") || '<div class="card tenang">Belum ada pemantau.</div>'}
+    </div></div>`;
+}
+// tab diganti tanpa menggambar ulang, supaya isian formulir tidak hilang
+function pilihTab(id) {
+  tabKelola = id;
+  document.querySelectorAll("[data-tab]").forEach((t) => { t.classList.toggle("on", t.dataset.tab === id); t.setAttribute("aria-pressed", t.dataset.tab === id); });
+  document.querySelectorAll("[data-panel]").forEach((x) => x.classList.toggle("hidden", x.dataset.panel !== id));
+}
+document.addEventListener("toggle", (e) => {
+  const k = e.target.dataset?.buka;
+  if (k) bukaKelola[e.target.open ? "add" : "delete"](k);
+}, true);
+// isian salah di bagian yang terlipat: buka bagiannya agar terlihat
+document.addEventListener("invalid", (e) => { const d = e.target.closest("details"); if (d) d.open = true; }, true);
+
 function geser(sid, indeks, arah) {
   const g = kelompokDas().find((x) => x.id === sid);
   const ids = [...urutanDas(g)], tujuan = indeks + arah;
@@ -739,6 +800,7 @@ async function simpanUrutan(sid) {
   perbaruiAkses(batch, baru);
   await batch.commit();
   urutanDraf.delete(sid);
+  modeUrut.delete(sid);
   el("galat").classList.add("hidden");
   tampil();
 }
@@ -750,6 +812,8 @@ document.addEventListener("click", async (e) => {
   const d = b.dataset;
   try {
     if (d.rentang) { rentang = Number(d.rentang); tampil(); }
+    else if (d.tab) pilihTab(d.tab);
+    else if (d.atur) { if (modeUrut.delete(d.atur)) urutanDraf.delete(d.atur); else modeUrut.add(d.atur); tampil(); }
     else if (d.geser) geser(d.sungai, Number(d.indeks), Number(d.geser));
     else if (d.urut) { b.disabled = true; try { await simpanUrutan(d.urut); } finally { b.disabled = false; } }
     else if (d.hapus) { b.disabled = true; try { await hapus(d.hapus, d.id); } finally { b.disabled = false; } }
@@ -789,6 +853,7 @@ document.addEventListener("submit", async (e) => {
       await updateDoc(doc(db, "users", f.dataset.id), { posIds, sungaiIds: akses(pos, posIds), aktif: data.has("aktif") });
     }
     el("galat").classList.add("hidden");
+    bukaKelola.delete(f.closest("details[data-buka]")?.dataset.buka);
     f.reset(); tampil();
   } catch (err) { galat(err); }
   if (tombol) tombol.disabled = false;
