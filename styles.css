@@ -54,7 +54,7 @@ body.di-login .container{position:relative;width:var(--l);max-width:none;min-hei
 .kartu-login{border-radius:20px;padding:16px 18px 12px;margin:0;background:#fffffff2;box-shadow:0 12px 34px #0b356433}
 .kartu-login label{margin-top:8px;font-weight:700;color:#0b3564;font-size:12px}
 .kartu-login label:first-child{margin-top:0}
-.kartu-login input[type=email],.sandi input{height:42px;background:#f5f9fc;border-color:#c5d8e8}
+.kartu-login #loginEmail,.sandi input{height:42px;background:#f5f9fc;border-color:#c5d8e8}
 .kartu-login input:focus-visible{outline:3px solid #0b57c455;border-color:#0b57c4}
 .sandi{position:relative}.sandi input{padding-right:70px}
 .sandi button{position:absolute;right:3px;top:5px;height:38px;padding:0 12px;background:none;color:#0b57c4;font-size:13px}
@@ -277,3 +277,10 @@ body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
 .r-rinci dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0}.r-rinci dt{color:var(--muted)}.r-rinci dd{margin:0}
 .r-rinci p{margin:8px 0 0}.r-rinci button{margin-top:8px}
 .riwayat>.btn-lebar{margin-top:0}
+
+/* ---------- PEMBERITAHUAN ---------- */
+.beranda .kabar{line-height:1.5}
+.beranda .kabar.diterima{border-left:5px solid #1a8f45}.beranda .kabar.revisi{border-left:5px solid #d9480f;background:#fff6f0}
+.kabar .btn-ghost{font-size:13px;padding:8px 16px}
+.topbar nav button{position:relative}
+.topbar nav button[data-jumlah]:not([data-jumlah=""])::after{content:attr(data-jumlah);position:absolute;top:0;left:calc(50% + 10px);min-width:18px;padding:0 4px;border-radius:999px;background:#b42318;color:#fff;font-size:11px;font-weight:700;line-height:18px}

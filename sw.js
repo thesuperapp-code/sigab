@@ -1,8 +1,8 @@
 // Selalu ambil versi terbaru dari internet; salinan tersimpan hanya dipakai saat offline/sinyal buruk.
-const CACHE = "sigab-v11";
+const CACHE = "sigab-v12";
 const FIREBASE = "https://www.gstatic.com/firebasejs/10.12.2/";
 const AWAL = [
-  "./", "./styles.css?v=18", "./app.js?v=18", "./pasang.js?v=1", "./logika.js?v=2", "./laporan.js?v=2", "./firebase-config.js",
+  "./", "./styles.css?v=19", "./app.js?v=19", "./pasang.js?v=1", "./logika.js?v=2", "./laporan.js?v=2", "./firebase-config.js",
   "./manifest.webmanifest", "./logo.png", "./favicon.png?v=1", "./bg-login.jpg",
   FIREBASE + "firebase-app.js", FIREBASE + "firebase-auth.js", FIREBASE + "firebase-firestore.js",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
@@ -34,4 +34,10 @@ self.addEventListener("fetch", (e) => {
   // sinyal lambat: setelah 5 detik pakai salinan bila ada
   const lambat = new Promise((ok) => setTimeout(ok, 5000)).then(simpanan).then((r) => r || jaringan);
   e.respondWith(Promise.race([jaringan, lambat]).catch(async () => (await simpanan()) || Response.error()));
+});
+
+// ketuk notifikasi: buka kembali aplikasi
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window" }).then((w) => (w[0] ? w[0].focus() : self.clients.openWindow("./"))));
 });

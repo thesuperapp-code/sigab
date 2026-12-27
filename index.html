@@ -14,7 +14,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#3a2394" />
   <meta name="apple-mobile-web-app-title" content="SIGAB" />
-  <link rel="stylesheet" href="./styles.css?v=18" />
+  <link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body class="di-login">
   <div id="muat" role="status">
@@ -46,8 +46,8 @@
     <section id="loginView" aria-label="Login SIGAB, Sistem Informasi Siaga Banjir SDABMBK">
       <div class="card kartu-login">
         <form id="loginForm">
-          <label for="loginEmail">Email</label>
-          <input id="loginEmail" name="email" type="email" autocomplete="username" required placeholder="nama@instansi.go.id" />
+          <label for="loginEmail">Username atau email</label>
+          <input id="loginEmail" name="email" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Masukkan username atau email" />
           <label for="loginPassword">Kata sandi</label>
           <div class="sandi">
             <input id="loginPassword" name="password" type="password" autocomplete="current-password" required placeholder="Masukkan kata sandi" />
@@ -108,6 +108,6 @@
 
   <script src="./pasang.js?v=1"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script type="module" src="./app.js?v=18"></script>
+  <script type="module" src="./app.js?v=19"></script>
 </body>
 </html>

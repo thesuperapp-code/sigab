@@ -57,6 +57,10 @@ function galat(err) {
 el("tahun").textContent = new Date().getFullYear();
 // "Ingat saya": hanya email yang disimpan, kata sandi tidak pernah
 const KUNCI_EMAIL = "sigab-email";
+// Firebase butuh alamat email, jadi username dilengkapi domain ini di belakang layar
+const DOMAIN = "@sigab.local";
+const keEmail = (s) => (s.includes("@") ? s : s.toLowerCase() + DOMAIN);
+const namaMasuk = (u) => String(u.email || "").replace(DOMAIN, "");
 try {
   const email = localStorage.getItem(KUNCI_EMAIL);
   if (email) { el("loginEmail").value = email; el("ingatSaya").checked = true; }
@@ -70,7 +74,7 @@ el("btnLihat").addEventListener("click", () => {
 });
 
 function pesanLogin(err) {
-  if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(err.code)) return "Email atau kata sandi salah.";
+  if (/invalid-credential|wrong-password|user-not-found|invalid-email/.test(err.code)) return "Username/email atau kata sandi salah.";
   if (/too-many-requests/.test(err.code)) return "Terlalu banyak percobaan. Coba lagi beberapa saat.";
   if (/network-request-failed/.test(err.code)) return "Tidak ada koneksi internet.";
   return "Login gagal: " + err.message;
@@ -84,7 +88,7 @@ el("loginForm").addEventListener("submit", async (e) => {
   try {
     // tidak dicentang: sesi berakhir saat browser/tab ditutup
     await setPersistence(auth, ingat ? browserLocalPersistence : browserSessionPersistence);
-    await signInWithEmailAndPassword(auth, email, el("loginPassword").value);
+    await signInWithEmailAndPassword(auth, keEmail(email), el("loginPassword").value);
     try { ingat ? localStorage.setItem(KUNCI_EMAIL, email) : localStorage.removeItem(KUNCI_EMAIL); } catch {}
     el("loginPassword").value = "";
     el("loginMsg").textContent = "";
@@ -101,7 +105,7 @@ function bersihkan() {
   tunggu.clear();
   tanggalLaporan = ""; arsip = { tanggal: "", data: [] }; pilihanBuka.clear(); urutanDraf.clear(); modeUrut.clear(); bukaKelola.clear(); tabKelola = "sungai"; riwayatPos = ""; riwayatSaring = "semua"; riwayatBatas = 30; rentang = 6; dataGrafik = null;
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
-  sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
+  sungai = []; pos = []; laporan = []; petugas = []; profil = null; ingatanKabar = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
   el("halaman").innerHTML = "";
   el("laporanForm").reset();
@@ -176,6 +180,60 @@ function mulaiDengar() {
     unsubs.push(onSnapshot(doc(db, "users", user.uid), (s) => { if (kunci(s.data()) !== awal) location.reload(); }, galat));
     dengar(query(L, where("uid", "==", user.uid), orderBy("createdAt", "desc"), limit(20)), (a) => gabung("laporan", "saya", a));
   }
+}
+
+/* ---------- PEMBERITAHUAN HASIL VERIFIKASI (pemantau) ---------- */
+const kunciKabar = () => "sigab-kabar-" + user.uid;
+let ingatanKabar = null; // { dibaca: [], diberitahu: [] }, tetap jalan walau penyimpanan browser ditolak
+function catatan() {
+  if (!ingatanKabar) {
+    try { ingatanKabar = JSON.parse(localStorage.getItem(kunciKabar())); } catch {}
+    ingatanKabar = { dibaca: [], diberitahu: [], ...ingatanKabar };
+  }
+  return ingatanKabar;
+}
+function catat(jenis, kunci) {
+  const c = catatan();
+  c[jenis] = [...new Set([...c[jenis], ...kunci])].slice(-100);
+  try { localStorage.setItem(kunciKabar(), JSON.stringify(c)); } catch {}
+}
+const kunciLaporan = (r) => r.id + ":" + r.statusVerifikasi;
+const diverifikasi = (r) => r.verifiedAt?.toMillis?.() || waktu(r);
+// laporan milik sendiri yang diterima/diminta revisi dalam 7 hari dan belum ditandai dibaca
+function kabarBaru() {
+  if (!profil || admin()) return [];
+  const dibaca = new Set(catatan().dibaca), sejak = Date.now() - 7 * 86400000;
+  return laporan.filter((r) => r.uid === user.uid && (r.statusVerifikasi === "approved" || r.statusVerifikasi === "revision") && diverifikasi(r) >= sejak && !dibaca.has(kunciLaporan(r)))
+    .sort((a, b) => diverifikasi(b) - diverifikasi(a));
+}
+const isiKabar = (r) => ({
+  judul: r.statusVerifikasi === "approved" ? "Laporan diterima" : "Laporan perlu direvisi",
+  teks: `${r.posName || cari(r.posId)?.name || r.posId}, ${r.tma} cm (${tgl(waktu(r))})`
+});
+function kartuKabar() {
+  const baru = kabarBaru();
+  const minta = "Notification" in window && Notification.permission === "default"
+    ? '<button type="button" class="btn-ghost btn-lebar" data-izin="1">Aktifkan notifikasi hasil verifikasi</button>' : "";
+  if (!baru.length) return minta;
+  return `<h2 class="judul">Hasil verifikasi<span class="hitung">${baru.length}</span></h2>` + baru.map((r) => {
+    const k = isiKabar(r), revisi = r.statusVerifikasi === "revision";
+    return `<div class="card kabar ${revisi ? "revisi" : "diterima"}"><b>${revisi ? "⚠️" : "✅"} ${k.judul}</b><div>${esc(k.teks)}</div>
+      ${revisi ? '<div class="muted">Periksa lagi kondisi di lapangan, lalu kirim laporan baru.</div>' : ""}
+      <div class="actions">${revisi ? `<button type="button" class="btn-ok" data-lapor="${esc(r.posId)}" data-baca="${esc(kunciLaporan(r))}">Kirim ulang</button>` : ""}<button type="button" class="btn-ghost" data-baca="${esc(kunciLaporan(r))}">Tandai dibaca</button></div></div>`;
+  }).join("") + minta;
+}
+// angka kecil di menu Beranda dan notifikasi perangkat (sekali per hasil)
+function beritahu() {
+  const baru = kabarBaru(), tombol = document.querySelector('#nav [data-hal="Beranda"]');
+  if (tombol) tombol.dataset.jumlah = baru.length || "";
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const sudah = new Set(catatan().diberitahu);
+  baru.filter((r) => !sudah.has(kunciLaporan(r))).forEach((r) => {
+    const k = isiKabar(r), opsi = { body: k.teks, icon: "./icon-192.png", tag: kunciLaporan(r) };
+    catat("diberitahu", [kunciLaporan(r)]);
+    // Android hanya mengizinkan notifikasi lewat service worker
+    navigator.serviceWorker?.getRegistration().then((reg) => (reg ? reg.showNotification(k.judul, opsi) : new Notification(k.judul, opsi))).catch(console.error);
+  });
 }
 
 /* ---------- TAMPILAN ---------- */
@@ -277,7 +335,7 @@ const halaman = {
     const angka = [["Pos saya", saya.length], ["Pos saya siaga+", siaga], ["Peringatan hulu", hulu.length]];
     const peringatanHulu = judul("Peringatan dari hulu", hulu.length) + (awas || '<div class="card tenang">Tidak ada peringatan dari pos hulu. Ini bukan jaminan aman: hujan lokal tetap bisa menaikkan air.</div>');
     const milik = judul("Pos saya") + (saya.map(kartu).join("") || '<div class="card">Belum ada pos yang ditugaskan. Hubungi admin.</div>');
-    return `<div class="beranda">${ringkasan(saya, hulu, angka)}${peringatanHulu}${milik}
+    return `<div class="beranda">${ringkasan(saya, hulu, angka)}${hulu.length ? peringatanHulu + kartuKabar() : kartuKabar() + peringatanHulu}${milik}
       ${sungaiTerlihat().map((s) => judul(`${esc(s.nama)} <em>hulu ke hilir</em>`) + (aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card tenang">Belum ada pos.</div>')).join("")}</div>`;
   },
   Grafik: () => halamanGrafik(),
@@ -295,6 +353,7 @@ function tampil(tujuan = hal) {
   hal = tujuan; sedangIsi = false;
   const menu = admin() ? ["Beranda", "Laporan", "Peta", "Riwayat", "Kelola"] : ["Beranda", "Grafik", "Lapor", "Peta", "Riwayat"];
   el("nav").innerHTML = menu.map((k) => `<button type="button" data-hal="${k}" class="${k === hal ? "on" : ""}${k === "Lapor" ? " tengah" : ""}" ${k === hal ? 'aria-current="page"' : ""}><b>${gambarIkon(IKON_MENU[k])}</b>${k}</button>`).join("");
+  beritahu();
   el("laporView").classList.toggle("hidden", hal !== "Lapor");
   if (peta) { peta.remove(); peta = null; }
   el("halaman").innerHTML = hal === "Lapor" ? "" : halaman[hal]();
@@ -306,6 +365,7 @@ function tampil(tujuan = hal) {
 function segarkan() {
   if (!profil) return;
   isiPilihanPos();
+  beritahu();
   if (hal === "Lapor" || (hal === "Kelola" && sedangIsi) || ["tglLaporan", "riwPos"].includes(document.activeElement?.id)) return;
   tampil();
 }
@@ -787,7 +847,7 @@ function halamanKelola() {
     const nama = u.name || u.id;
     const inisial = String(nama).trim().split(/\s+/).slice(0, 2).map((k) => k[0]).join("").toUpperCase();
     return bagian("orang-" + u.id, "card k-orang",
-      `<span class="k-no k-avatar">${esc(inisial)}</span><span class="k-nama">${esc(nama)}<small class="${u.aktif === false ? "" : "k-aktif"}">${u.aktif === false ? "Nonaktif" : "Aktif"}</small><span class="k-chips">${milik.map(cari).filter(Boolean).map((p) => `<span>${esc(p.name)}</span>`).join("") || "<em>Belum ada tugas</em>"}</span></span>${PANAH}`,
+      `<span class="k-no k-avatar">${esc(inisial)}</span><span class="k-nama">${esc(nama)}<small>${esc(namaMasuk(u))}</small><small class="${u.aktif === false ? "" : "k-aktif"}">${u.aktif === false ? "Nonaktif" : "Aktif"}</small><span class="k-chips">${milik.map(cari).filter(Boolean).map((p) => `<span>${esc(p.name)}</span>`).join("") || "<em>Belum ada tugas</em>"}</span></span>${PANAH}`,
       `<form data-form="tugas" data-id="${u.id}">${cek(milik)}<label class="cek k-saklar"><input type="checkbox" name="aktif" ${u.aktif === false ? "" : "checked"}>Akun aktif</label><button class="btn-primary">Simpan</button></form><button type="button" class="btn-hapus lebar" data-hapus="pemantau" data-id="${u.id}">Hapus pemantau</button>`);
   };
   return `<div class="kelola"><div class="pilih-das">${tab("sungai", "Sungai &amp; pos")}${tab("pemantau", "Pemantau")}</div>
@@ -797,7 +857,7 @@ function halamanKelola() {
       ${bagian("tambahsungai", "card k-tambah", "+ Tambah sungai", '<form data-form="sungai"><label>Nama sungai<input name="nama" required></label><button class="btn-primary">Simpan</button></form>')}
     </div>
     <div data-panel="pemantau" class="${tabKelola === "pemantau" ? "" : "hidden"}">
-      ${bagian("tambahorang", "card k-tambah", "+ Tambah pemantau", `<form data-form="baru"><label>Nama<input name="name" required></label><label>Email<input name="email" type="email" required autocomplete="off"></label><label>Kata sandi awal (min. 6)<input name="password" type="password" minlength="6" required autocomplete="new-password"></label>${cek([])}<button class="btn-primary">Buat akun</button></form>`)}
+      ${bagian("tambahorang", "card k-tambah", "+ Tambah pemantau", `<form data-form="baru"><label>Nama<input name="name" required></label><label>Username (huruf, angka, titik; tanpa spasi)<input name="username" required minlength="3" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>Kata sandi awal (min. 6)<input name="password" type="password" minlength="6" required autocomplete="new-password"></label>${cek([])}<button class="btn-primary">Buat akun</button></form>`)}
       ${pemantau.map(orang).join("") || '<div class="card tenang">Belum ada pemantau.</div>'}
     </div></div>`;
 }
@@ -856,6 +916,8 @@ document.addEventListener("click", async (e) => {
   if (!b || !profil) return;
   const d = b.dataset;
   try {
+    if (d.baca) { catat("dibaca", [d.baca]); if (!d.lapor) return tampil(); }
+    if (d.izin) { await Notification.requestPermission(); return tampil(); }
     if (d.rentang) { rentang = Number(d.rentang); tampil(); }
     else if (d.saring) { riwayatSaring = d.saring; riwayatBatas = 30; tampil(); }
     else if (d.lagi) { riwayatBatas += 30; tampil(); }
@@ -948,14 +1010,17 @@ async function simpanPos(id, v) {
 // Aplikasi Firebase kedua, supaya admin tidak ikut keluar saat membuat akun (paket Spark)
 let kedua = null;
 async function buatPemantau(v, posIds) {
+  const username = v("username").toLowerCase();
+  if (!/^[a-z0-9]+([._][a-z0-9]+)*$/.test(username)) throw new Error("Username hanya boleh berisi huruf, angka, titik, atau garis bawah (tidak di awal/akhir).");
+  const email = username + DOMAIN;
   kedua ||= getAuth(initializeApp(firebaseConfig, "pembuat-akun"));
   await setPersistence(kedua, inMemoryPersistence);
-  const { user: u } = await createUserWithEmailAndPassword(kedua, v("email"), v("password")).catch((err) => {
-    if (err.code === "auth/email-already-in-use") throw new Error("Email ini sudah punya akun. Jika bekas pemantau yang dihapus, hapus dulu di Firebase Console > Authentication.");
+  const { user: u } = await createUserWithEmailAndPassword(kedua, email, v("password")).catch((err) => {
+    if (err.code === "auth/email-already-in-use") throw new Error("Username ini sudah dipakai. Jika bekas pemantau yang dihapus, hapus dulu di Firebase Console > Authentication.");
     throw err;
   });
   try {
-    await setDoc(doc(db, "users", u.uid), { name: v("name"), email: v("email"), role: "pemantau", posIds, sungaiIds: akses(pos, posIds), aktif: true });
+    await setDoc(doc(db, "users", u.uid), { name: v("name"), email, role: "pemantau", posIds, sungaiIds: akses(pos, posIds), aktif: true });
   } catch (err) {
     await u.delete();
     throw err;
