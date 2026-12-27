@@ -258,3 +258,22 @@ body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
 .k-chips span{padding:2px 8px;border-radius:999px;background:#eeebfa}.k-chips em{color:var(--muted)}
 .k-lepas{border-left:5px solid #d9480f!important}
 .kelola .row .btn-ok,.kelola .row .btn-ghost{min-height:44px}
+
+/* ---------- RIWAYAT ---------- */
+.r-saring select{margin:0}
+.r-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.r-chips button{flex:1 0 auto;min-height:36px;padding:6px 8px;border-radius:999px;border:1px solid #cfc9e8;background:#fff;color:var(--ink);font-size:13px;font-weight:500}
+.r-chips button.on{background:var(--u);border-color:var(--u);color:#fff}
+.riwayat .r-kartu{padding:0;overflow:hidden}
+.r-baris+.r-baris{border-top:1px solid var(--line)}
+.r-baris>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:10px 12px}
+.r-baris>summary::-webkit-details-marker{display:none}
+.r-baris[open]>summary{background:#faf9ff}
+.r-garis{width:4px;align-self:stretch;flex:none;border-radius:4px;background:var(--st)}
+.r-nilai{text-align:right;white-space:nowrap}
+.r-nilai b{display:block;font-size:20px;line-height:1.2}.r-nilai b small{font-size:11px;color:var(--muted)}
+.r-nilai .pill{font-size:10.5px;padding:1px 8px}
+.r-rinci{padding:4px 12px 12px 26px;background:#faf9ff;font-size:13px;font-weight:400;overflow-wrap:anywhere}
+.r-rinci dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0}.r-rinci dt{color:var(--muted)}.r-rinci dd{margin:0}
+.r-rinci p{margin:8px 0 0}.r-rinci button{margin-top:8px}
+.riwayat>.btn-lebar{margin-top:0}

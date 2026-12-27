@@ -99,7 +99,7 @@ function bersihkan() {
   unsubs.forEach((f) => f());
   unsubs = [];
   tunggu.clear();
-  tanggalLaporan = ""; arsip = { tanggal: "", data: [] }; pilihanBuka.clear(); urutanDraf.clear(); modeUrut.clear(); bukaKelola.clear(); tabKelola = "sungai"; rentang = 6; dataGrafik = null;
+  tanggalLaporan = ""; arsip = { tanggal: "", data: [] }; pilihanBuka.clear(); urutanDraf.clear(); modeUrut.clear(); bukaKelola.clear(); tabKelola = "sungai"; riwayatPos = ""; riwayatSaring = "semua"; riwayatBatas = 30; rentang = 6; dataGrafik = null;
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
   sungai = []; pos = []; laporan = []; petugas = []; profil = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
@@ -286,10 +286,7 @@ const halaman = {
     const tanpa = terlihat().filter((p) => p.lat == null).length;
     return `<div class="card"><div id="map">Peta memerlukan koneksi internet.</div>${tanpa ? `<p class="muted">${tanpa} pos belum punya koordinat.</p>` : ""}</div>`;
   },
-  Riwayat() {
-    const ids = new Set(terlihat().map((p) => p.id));
-    return laporan.filter((r) => admin() || ids.has(r.posId) || r.uid === user.uid).slice(0, 50).map((r) => itemLaporan(r, false)).join("") || '<div class="card">Belum ada laporan.</div>';
-  },
+  Riwayat: () => halamanRiwayat(),
   Kelola: () => halamanKelola()
 };
 
@@ -309,7 +306,7 @@ function tampil(tujuan = hal) {
 function segarkan() {
   if (!profil) return;
   isiPilihanPos();
-  if (hal === "Lapor" || (hal === "Kelola" && sedangIsi) || document.activeElement?.id === "tglLaporan") return;
+  if (hal === "Lapor" || (hal === "Kelola" && sedangIsi) || ["tglLaporan", "riwPos"].includes(document.activeElement?.id)) return;
   tampil();
 }
 // umur laporan dan status "terlambat" berubah walau tidak ada data baru
@@ -683,6 +680,54 @@ function urutanDas(g) {
   const asli = g.daftar.map((p) => p.id), draf = urutanDraf.get(g.id);
   return draf && draf.length === asli.length && draf.every((id) => asli.includes(id)) ? draf : asli;
 }
+/* ---------- HALAMAN RIWAYAT ---------- */
+let riwayatPos = "", riwayatSaring = "semua", riwayatBatas = 30;
+const SARING = {
+  semua: ["Semua", () => true],
+  siaga: ["Siaga ke atas", (r) => calcStatus(r.tma, cari(r.posId)) !== "AMAN"],
+  menunggu: ["Menunggu", (r) => r.statusVerifikasi !== "approved" && r.statusVerifikasi !== "revision"],
+  revisi: ["Revisi", (r) => r.statusVerifikasi === "revision"]
+};
+function namaHari(t) {
+  const hari = new Date(t).toDateString(), kemarin = new Date();
+  if (hari === kemarin.toDateString()) return "Hari ini";
+  kemarin.setDate(kemarin.getDate() - 1);
+  if (hari === kemarin.toDateString()) return "Kemarin";
+  return new Date(t).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+function barisRiwayat(r) {
+  const p = cari(r.posId), status = calcStatus(r.tma, p), gambar = r.photoDataUrl || foto.get(r.id);
+  const revisi = r.statusVerifikasi === "revision";
+  // selisih terhadap laporan sebelumnya dari pos yang sama
+  const lalu = revisi ? null : dataPos(laporan, r.posId).find((x) => x.id !== r.id && waktu(x) < waktu(r));
+  const beda = lalu ? Number(r.tma) - Number(lalu.tma) : null;
+  const arah = beda == null ? "" : beda > 0 ? ` ↑ ${beda}` : beda < 0 ? ` ↓ ${-beda}` : " → tetap";
+  const verif = r.statusVerifikasi === "approved" ? "disetujui" : revisi ? '<span class="telat">diminta revisi</span>' : "menunggu verifikasi";
+  return bagian("riw-" + r.id, `r-baris s-${status}`,
+    `<span class="r-garis"></span><span class="k-nama">${esc(r.posName || p?.name || r.posId)}<small>${jam(waktu(r))} · ${verif}</small></span><span class="r-nilai"><b>${esc(r.tma)}<small> cm</small></b><span class="pill ${status}">${status}${arah}</span></span>`,
+    `<div class="r-rinci"><dl><dt>Hujan</dt><dd>${esc(r.rain || 0)} mm</dd><dt>Kondisi</dt><dd>${esc(r.condition || "-")}</dd><dt>Pelapor</dt><dd>${esc(r.reporterName || "-")}</dd></dl>
+      ${r.note ? `<p>📝 ${esc(r.note)}</p>` : ""}${gambar ? `<img class="foto" src="${esc(gambar)}" alt="Foto lapangan">` : r.adaFoto ? `<button type="button" class="btn-ghost" data-foto="${r.id}">Lihat foto</button>` : ""}</div>`);
+}
+function halamanRiwayat() {
+  const ids = new Set(terlihat().map((p) => p.id));
+  const semua = laporan.filter((r) => admin() || ids.has(r.posId) || r.uid === user.uid);
+  const daftarPos = new Map(semua.map((r) => [r.posId, cari(r.posId)?.name || r.posName || r.posId]));
+  if (riwayatPos && !daftarPos.has(riwayatPos)) riwayatPos = "";
+  const cocok = semua.filter((r) => (!riwayatPos || r.posId === riwayatPos) && SARING[riwayatSaring][1](r));
+  const hari = new Map();
+  cocok.slice(0, riwayatBatas).forEach((r) => {
+    const h = namaHari(waktu(r));
+    if (!hari.has(h)) hari.set(h, []);
+    hari.get(h).push(r);
+  });
+  return `<div class="beranda riwayat"><div class="card r-saring">
+      <select id="riwPos" aria-label="Pilih pos"><option value="">Semua pos</option>${[...daftarPos].sort((a, b) => String(a[1]).localeCompare(b[1])).map(([id, n]) => `<option value="${esc(id)}" ${id === riwayatPos ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+      <div class="r-chips">${Object.entries(SARING).map(([k, [n]]) => `<button type="button" data-saring="${k}" class="${k === riwayatSaring ? "on" : ""}" aria-pressed="${k === riwayatSaring}">${n}</button>`).join("")}</div></div>
+    ${[...hari].map(([h, baris]) => `<h2 class="judul">${h}</h2><div class="card r-kartu">${baris.map(barisRiwayat).join("")}</div>`).join("") || `<div class="card tenang">${semua.length ? "Tidak ada laporan yang cocok." : "Belum ada laporan."}</div>`}
+    ${cocok.length > riwayatBatas ? `<button type="button" class="btn-ghost btn-lebar" data-lagi="1">Tampilkan lebih banyak (${cocok.length - riwayatBatas} lagi)</button>` : ""}</div>`;
+}
+document.addEventListener("change", (e) => { if (e.target.id === "riwPos") { riwayatPos = e.target.value; riwayatBatas = 30; e.target.blur(); tampil(); } });
+
 /* ---------- HALAMAN KELOLA (admin) ---------- */
 let tabKelola = "sungai";
 const modeUrut = new Set(); // sungai yang sedang diatur urutannya
@@ -812,6 +857,8 @@ document.addEventListener("click", async (e) => {
   const d = b.dataset;
   try {
     if (d.rentang) { rentang = Number(d.rentang); tampil(); }
+    else if (d.saring) { riwayatSaring = d.saring; riwayatBatas = 30; tampil(); }
+    else if (d.lagi) { riwayatBatas += 30; tampil(); }
     else if (d.tab) pilihTab(d.tab);
     else if (d.atur) { if (modeUrut.delete(d.atur)) urutanDraf.delete(d.atur); else modeUrut.add(d.atur); tampil(); }
     else if (d.geser) geser(d.sungai, Number(d.indeks), Number(d.geser));
@@ -964,7 +1011,7 @@ function kartuStatus() {
 
 function kartuWa() {
   const terbaru = Math.max(0, ...pos.map((p) => terkini(laporan, p)?.waktu || 0));
-  return `<div class="card wa"><button type="button" class="tombol-wa" data-bagikan="wa"><span class="bulat">${gambarIkon(IKON.wa)}</span><span><b>Bagikan ke WhatsApp</b><small>Kondisi terkini${terbaru ? " · data per " + tgl(terbaru) : ""}</small></span>${gambarIkon(IKON.kirim, 20)}</button>
+  return `<div class="card wa"><button type="button" class="tombol-wa" data-bagikan="wa"><span class="bulat">${gambarIkon(IKON.wa)}</span><span><b>Bagikan ke WhatsApp</b><small>Kondisi ${JAM_WA} jam terakhir${terbaru ? " · data per " + tgl(terbaru) : ""}</small></span>${gambarIkon(IKON.kirim, 20)}</button>
     ${kartuLipat("pesan", 0, "pesan", "<span>Lihat isi pesan</span>", `<pre>${esc(teksWa())}</pre>`)}</div>`;
 }
 
@@ -1064,19 +1111,21 @@ function kelompokDas() {
 }
 const waktuLengkap = (t) => new Date(t).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
 
+const JAM_WA = 6;
 function teksWa() {
   const titik = ["🟢", "🟡", "🟠", "🔴"];
   let naik = 0, kosong = 0;
+  const sejak = Date.now() - JAM_WA * 3600000;
   const blok = kelompokDas().map((g) => `*${g.nama.toUpperCase()}* (hulu ke hilir)\n` + g.daftar.map((p) => {
     const x = terkini(laporan, p);
-    if (!x) { kosong++; return `⚪ ${p.name}: belum ada data`; }
+    if (!x || x.waktu < sejak) { kosong++; return `⚪ ${p.name}: tidak ada laporan ${JAM_WA} jam terakhir`; }
     const t = tingkat(p, x.tma);
     if (t) naik++;
     const tanda = [basi(p, x) && "data terlambat", !x.cek && "belum diverifikasi"].filter(Boolean).join(", ");
     const kapan = new Date(x.waktu).toDateString() === new Date().toDateString() ? jam(x.waktu) : tgl(x.waktu);
     return `${titik[t]} ${p.name}: *${x.tma} cm* ${calcStatus(x.tma, p)} ${tren(x)} (${kapan})` + (tanda ? `\n   ⚠️ ${tanda}` : "");
   }).join("\n"));
-  return `🌊 *LAPORAN TMA SIGAB*\n${waktuLengkap(Date.now())}\n\n${blok.join("\n\n")}\n\nRingkasan: ${naik} pos Siaga ke atas, ${kosong} pos tanpa laporan.`;
+  return `🌊 *LAPORAN TMA SIGAB*\n${waktuLengkap(Date.now())}\nKondisi ${JAM_WA} jam terakhir\n\n${blok.join("\n\n")}\n\nRingkasan: ${naik} pos Siaga ke atas, ${kosong} pos tanpa laporan ${JAM_WA} jam terakhir.`;
 }
 
 // ambil seluruh laporan pada tanggal itu, tidak dibatasi 300 data di layar
