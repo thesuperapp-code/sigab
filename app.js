@@ -182,7 +182,7 @@ function mulaiDengar() {
   }
 }
 
-/* ---------- PEMBERITAHUAN HASIL VERIFIKASI (pemantau) ---------- */
+/* ---------- PEMBERITAHUAN (pemantau) ---------- */
 const kunciKabar = () => "sigab-kabar-" + user.uid;
 let ingatanKabar = null; // { dibaca: [], diberitahu: [], dihapus: [] }, tetap jalan walau penyimpanan browser ditolak
 function catatan() {
@@ -194,60 +194,103 @@ function catatan() {
 }
 function catat(jenis, kunci) {
   const c = catatan();
-  c[jenis] = [...new Set([...c[jenis], ...kunci])].slice(-100);
+  c[jenis] = [...new Set([...c[jenis], ...kunci])].slice(-300);
   try { localStorage.setItem(kunciKabar(), JSON.stringify(c)); } catch {}
 }
-const kunciLaporan = (r) => r.id + ":" + r.statusVerifikasi;
 const diverifikasi = (r) => r.verifiedAt?.toMillis?.() || waktu(r);
-// laporan milik sendiri yang diterima/diminta revisi dalam 7 hari terakhir
+const SEMINGGU = 7 * 86400000;
+const namaPos = (r) => r.posName || cari(r.posId)?.name || r.posId;
+
+// hasil verifikasi laporan milik sendiri
+function kabarVerifikasi(sejak) {
+  return laporan.filter((r) => r.uid === user.uid && (r.statusVerifikasi === "approved" || r.statusVerifikasi === "revision") && diverifikasi(r) >= sejak)
+    .map((r) => {
+      const revisi = r.statusVerifikasi === "revision";
+      return {
+        kunci: r.id + ":" + r.statusVerifikasi, tag: r.id, saat: diverifikasi(r), tingkat: 0, gaya: revisi ? "revisi" : "diterima",
+        judul: revisi ? "Laporan perlu direvisi" : "Laporan diterima",
+        teks: [`${namaPos(r)}, ${r.tma} cm (${tgl(waktu(r))})`], ulang: revisi ? r.posId : null
+      };
+    });
+}
+// kabar dari pos di hulu: satu baris per pos, hanya Siaga ke atas, kembali Aman, atau koreksi
+function kabarHulu(sejak) {
+  const perPos = new Map();
+  posSaya().forEach((saya) => diHulu(pos, saya.id).forEach((h) => {
+    if (!perPos.has(h.p.id)) perPos.set(h.p.id, { p: h.p, tujuan: [] });
+    perPos.get(h.p.id).tujuan.push({ ...h, saya });
+  }));
+  return [...perPos.values()].map(({ p, tujuan }) => {
+    const data = dataPos(laporan, p.id);
+    const i = data.findIndex((r) => tingkat(p, r.tma) > 0);
+    const x = i === 0 ? data[0] : i > 0 ? data[i - 1] : null; // i > 0: laporan Aman pertama sesudah bahaya
+    // laporan bahaya yang diminta revisi dan belum ada penggantinya
+    const koreksi = laporan.filter((r) => r.posId === p.id && r.statusVerifikasi === "revision" && tingkat(p, r.tma) > 0 && waktu(r) >= sejak && waktu(r) > (data[0] ? waktu(data[0]) : 0))
+      .sort((a, b) => waktu(b) - waktu(a))[0];
+    const level = x ? tingkat(p, x.tma) : 0;
+    const catatanKoreksi = koreksi ? `Laporan ${calcStatus(koreksi.tma, p)} ${koreksi.tma} cm (${tgl(waktu(koreksi))}) diminta revisi oleh admin.` : "";
+    if (koreksi && !level) return {
+      kunci: koreksi.id + ":koreksi", tag: "hulu-" + p.id, saat: diverifikasi(koreksi), tingkat: tingkat(p, koreksi.tma), gaya: "tk1",
+      judul: `Koreksi laporan ${p.name}`, teks: [catatanKoreksi, "Kondisi sekarang belum pasti, cek pos tersebut."], hulu: true
+    };
+    if (!x || waktu(x) < sejak || x.uid === user.uid) return null;
+    const cek = x.statusVerifikasi === "approved" ? "sudah diverifikasi" : "belum diverifikasi";
+    const dasar = { kunci: x.id + ":hulu" + (koreksi ? ":" + koreksi.id : ""), tag: "hulu-" + p.id, saat: waktu(x), tingkat: level, hulu: true };
+    if (!level) return { ...dasar, gaya: "diterima", judul: `${p.name} kembali Aman · ${x.tma} cm`, teks: [`Dilaporkan ${tgl(waktu(x))} · ${cek}`] };
+    const tiba = tujuan.map((h) => h.tahu ? `Perkiraan tiba di ${h.saya.name}: ${jam(waktu(x) + h.min * 60000)}–${jam(waktu(x) + h.maks * 60000)}` : `Waktu tiba di ${h.saya.name} belum diketahui`);
+    const lama = tujuan.every((h) => dataLama({ x: { waktu: waktu(x) }, tiba: h.tahu ? [0, waktu(x) + h.maks * 60000] : null }));
+    return {
+      ...dasar, gaya: "tk" + level, lama, judul: `${NAMA[level]} di ${p.name} · ${x.tma} cm`,
+      teks: [...(lama ? ["Data lama, kondisi sekarang belum diketahui. Segera cek."] : tiba), catatanKoreksi, `Dilaporkan ${tgl(waktu(x))} · ${cek}`].filter(Boolean)
+    };
+  }).filter(Boolean);
+}
 function semuaKabar() {
   if (!profil || admin()) return [];
-  const sejak = Date.now() - 7 * 86400000, dihapus = new Set(catatan().dihapus);
-  return laporan.filter((r) => r.uid === user.uid && (r.statusVerifikasi === "approved" || r.statusVerifikasi === "revision") && diverifikasi(r) >= sejak && !dihapus.has(kunciLaporan(r)))
-    .sort((a, b) => diverifikasi(b) - diverifikasi(a));
+  const sejak = Date.now() - SEMINGGU, dihapus = new Set(catatan().dihapus);
+  return [...kabarHulu(sejak), ...kabarVerifikasi(sejak)].filter((k) => !dihapus.has(k.kunci))
+    .sort((a, b) => (a.lama ? 0 : a.tingkat) === (b.lama ? 0 : b.tingkat) ? b.saat - a.saat : (b.lama ? 0 : b.tingkat) - (a.lama ? 0 : a.tingkat));
 }
 function kabarBaru() {
   if (!profil || admin()) return [];
   const dibaca = new Set(catatan().dibaca);
-  return semuaKabar().filter((r) => !dibaca.has(kunciLaporan(r)));
+  return semuaKabar().filter((k) => !dibaca.has(k.kunci));
 }
-const isiKabar = (r) => ({
-  judul: r.statusVerifikasi === "approved" ? "Laporan diterima" : "Laporan perlu direvisi",
-  teks: `${r.posName || cari(r.posId)?.name || r.posId}, ${r.tma} cm (${tgl(waktu(r))})`
-});
 // pintasan di Beranda, hanya muncul bila ada yang belum dibaca
 function pintasanKabar() {
-  const baru = kabarBaru(), revisi = baru.filter((r) => r.statusVerifikasi === "revision").length;
+  const baru = kabarBaru();
   if (!baru.length) return "";
+  const bahaya = baru.filter((k) => k.hulu && k.tingkat).length, revisi = baru.filter((k) => k.ulang).length;
+  const ket = bahaya ? `${bahaya} peringatan dari hulu` : revisi ? `${revisi} laporan perlu direvisi` : "Ada kabar untuk Anda";
   return `<button type="button" class="card pintasan" data-hal="Notif"><span class="kabar-ikon">${gambarIkon(IKON_MENU.Notif, 20)}</span>
-    <span><b>${baru.length} pemberitahuan baru</b><small class="${revisi ? "perlu" : ""}">${revisi ? `${revisi} laporan perlu direvisi` : "Laporan Anda sudah diterima"}</small></span><span aria-hidden="true">›</span></button>`;
+    <span><b>${baru.length} pemberitahuan baru</b><small class="${bahaya || revisi ? "perlu" : ""}">${ket}</small></span><span aria-hidden="true">›</span></button>`;
 }
-function kartuKabar(r, baru) {
-  const k = isiKabar(r), revisi = r.statusVerifikasi === "revision", kunci = esc(kunciLaporan(r));
-  const tombol = (revisi ? `<button type="button" class="btn-ok" data-lapor="${esc(r.posId)}" data-baca="${kunci}">Kirim ulang</button>` : "") +
+function kartuKabar(k, baru) {
+  const kunci = esc(k.kunci), ikon = k.gaya === "diterima" ? IKON.cek : IKON.bahaya;
+  const tombol = (k.ulang ? `<button type="button" class="btn-ok" data-lapor="${esc(k.ulang)}" data-baca="${kunci}">Kirim ulang</button>` : "") +
     (baru ? `<button type="button" class="btn-ghost" data-baca="${kunci}">Tandai dibaca</button>` : "");
-  return `<div class="card kabar ${revisi ? "revisi" : "diterima"}${baru ? " baru" : ""}"><span class="kabar-ikon">${gambarIkon(revisi ? IKON.bahaya : IKON.cek, 20)}</span>
-    <div class="isi"><b>${k.judul}</b><div class="muted">${esc(k.teks)}</div>${tombol ? `<div class="actions">${tombol}</div>` : ""}</div></div>`;
+  return `<div class="card kabar ${k.gaya}${baru ? " baru" : ""}"><span class="kabar-ikon">${gambarIkon(ikon, 20)}</span>
+    <div class="isi"><b>${esc(k.judul)}</b>${k.teks.map((t) => `<div class="muted">${esc(t)}</div>`).join("")}${tombol ? `<div class="actions">${tombol}</div>` : ""}</div></div>`;
 }
 function halamanNotif() {
-  const semua = semuaKabar(), baru = kabarBaru(), belum = new Set(baru.map((r) => r.id));
-  const lama = semua.filter((r) => !belum.has(r.id));
+  const semua = semuaKabar(), baru = kabarBaru(), belum = new Set(baru.map((k) => k.kunci));
+  const lama = semua.filter((k) => !belum.has(k.kunci));
   const minta = "Notification" in window && Notification.permission === "default"
-    ? '<button type="button" class="btn-ghost btn-lebar" data-izin="1">Aktifkan notifikasi hasil verifikasi</button>' : "";
-  const bagianKabar = (judul, daftar, b) => (daftar.length ? `<h2 class="judul">${judul}</h2>${daftar.map((r) => kartuKabar(r, b)).join("")}` : "");
+    ? '<button type="button" class="btn-ghost btn-lebar" data-izin="1">Aktifkan notifikasi di perangkat ini</button>' : "";
+  const bagianKabar = (judul, daftar, b) => (daftar.length ? `<h2 class="judul">${judul}</h2>${daftar.map((k) => kartuKabar(k, b)).join("")}` : "");
   return `<div class="beranda"><div class="card kepala-kabar"><h2>Pemberitahuan</h2><div class="actions">${baru.length ? '<button type="button" class="btn-ghost" data-baca-semua="1">Tandai semua dibaca</button>' : ""}${semua.length ? '<button type="button" class="btn-hapus" data-bersihkan="1">Bersihkan</button>' : ""}</div></div>
     ${bagianKabar("Baru", baru, true)}${bagianKabar("Sudah dibaca", lama, false)}
-    ${semua.length ? "" : '<div class="card tenang">Tidak ada pemberitahuan.</div>'}${minta}</div>`;
+    ${semua.length ? "" : '<div class="card tenang">Tidak ada pemberitahuan. Ini bukan jaminan aman.</div>'}${minta}</div>`;
 }
-// angka kecil di menu Beranda dan notifikasi perangkat (sekali per hasil)
+// angka kecil di menu Notif dan notifikasi perangkat (sekali per kabar)
 function beritahu() {
   const baru = kabarBaru(), tombol = document.querySelector('#nav [data-hal="Notif"]');
   if (tombol) tombol.dataset.jumlah = baru.length || "";
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const sudah = new Set(catatan().diberitahu);
-  baru.filter((r) => !sudah.has(kunciLaporan(r))).forEach((r) => {
-    const k = isiKabar(r), opsi = { body: k.teks, icon: "./icon-192.png", tag: kunciLaporan(r) };
-    catat("diberitahu", [kunciLaporan(r)]);
+  baru.filter((k) => !k.lama && !sudah.has(k.kunci)).forEach((k) => {
+    const opsi = { body: k.teks.join("\n"), icon: "./icon-192.png", tag: k.tag, renotify: true };
+    catat("diberitahu", [k.kunci]);
     // Android hanya mengizinkan notifikasi lewat service worker
     navigator.serviceWorker?.getRegistration().then((reg) => (reg ? reg.showNotification(k.judul, opsi) : new Notification(k.judul, opsi))).catch(console.error);
   });
@@ -953,10 +996,10 @@ document.addEventListener("click", async (e) => {
   try {
     if (d.bersihkan) {
       const n = kabarBaru().length;
-      if (confirm("Bersihkan semua pemberitahuan?" + (n ? `\n${n} di antaranya belum dibaca.` : "") + "\nLaporan Anda tetap ada di Riwayat.")) catat("dihapus", semuaKabar().map(kunciLaporan));
+      if (confirm("Bersihkan semua pemberitahuan?" + (n ? `\n${n} di antaranya belum dibaca.` : "") + "\nLaporan tetap ada di Riwayat.")) catat("dihapus", semuaKabar().map((k) => k.kunci));
       return tampil();
     }
-    if (d.bacaSemua) { catat("dibaca", kabarBaru().map(kunciLaporan)); return tampil(); }
+    if (d.bacaSemua) { catat("dibaca", kabarBaru().map((k) => k.kunci)); return tampil(); }
     if (d.baca) { catat("dibaca", [d.baca]); if (!d.lapor) return tampil(); }
     if (d.izin) { await Notification.requestPermission(); return tampil(); }
     if (d.rentang) { rentang = Number(d.rentang); tampil(); }
