@@ -290,3 +290,8 @@ body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
 .kabar .btn-ghost{font-size:13px;padding:8px 16px}
 .topbar nav button{position:relative}
 .topbar nav button[data-jumlah]:not([data-jumlah=""])::after{content:attr(data-jumlah);position:absolute;top:0;left:calc(50% + 10px);min-width:18px;padding:0 4px;border-radius:999px;background:#b42318;color:#fff;font-size:11px;font-weight:700;line-height:18px}
+
+.hero.takpasti{background:#45415c}
+.hero .hero-lama{margin:0 0 12px;padding:8px 10px;border-radius:10px;background:#ffffff1c;color:#fff;font-size:12px}
+.hero .hero-lama b{display:block;font-size:14px}
+.hero .hero-lama.kuat{margin:8px 0;border-left:4px solid #ffb38a;border-radius:0 10px 10px 0}

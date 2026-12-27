@@ -312,23 +312,39 @@ function aliran(daftar) {
   }).join("") + "</div>";
 }
 
+const JAM_DATA_LAMA = 6; // laporan lebih tua dari ini dianggap data lama
 // kartu ringkasan paling atas: status tertinggi + angka penting
 function ringkasan(daftar, hulu, angka) {
   const data = daftar.map((p) => ({ p, x: terkini(laporan, p) }));
   const semua = [...data.filter((d) => d.x), ...hulu];
-  const level = Math.max(0, ...semua.map((d) => tingkat(d.p, d.x.tma)));
-  const puncak = semua.find((d) => tingkat(d.p, d.x.tma) === level);
+  // data lama tidak menentukan judul, tetapi status tingginya tetap ditampilkan
+  const batasBaru = Date.now() - JAM_DATA_LAMA * 3600000;
+  const usang = (d) => ("tiba" in d ? dataLama(d) : d.x.waktu < batasBaru); // "tiba" hanya ada pada peringatan hulu
+  const masihBaru = semua.filter((d) => !usang(d));
+  const posBaru = new Set(masihBaru.map((d) => d.p.id));
+  const lawas = [...new Map(semua.filter((d) => !posBaru.has(d.p.id)).map((d) => [d.p.id, d])).values()];
+  const tertinggi = (daftar) => Math.max(0, ...daftar.map((d) => tingkat(d.p, d.x.tma)));
+  const level = tertinggi(masihBaru), levelLama = tertinggi(lawas);
+  const puncak = masihBaru.find((d) => tingkat(d.p, d.x.tma) === level);
+  const tinggiLama = lawas.filter((d) => levelLama && tingkat(d.p, d.x.tma) === levelLama);
+  const rinci = tinggiLama.map((d) => `${esc(d.p.name)}, ${esc(d.x.tma)} cm, ${tgl(d.x.waktu)}`).join(" · ");
   // "Aman" hanya boleh tampil bila semua pos punya laporan yang masih baru
   const lengkap = data.length && data.every((d) => d.x && !basi(d.p, d.x));
-  const status = level ? calcStatus(puncak.x.tma, puncak.p) : lengkap ? "AMAN" : "KOSONG";
-  const judul = status === "KOSONG" ? "BELUM LENGKAP" : status;
+  const takPasti = !level && levelLama > 0;
+  const status = level ? calcStatus(puncak.x.tma, puncak.p) : lengkap && !takPasti ? "AMAN" : "KOSONG";
+  const judul = takPasti ? "BELUM DIKETAHUI" : status === "KOSONG" ? "BELUM LENGKAP" : status;
   const ket = level ? (lengkap ? "Ada pos di atas batas normal." : "Ada pos di atas batas normal, sebagian data belum baru.")
+    : takPasti ? `Terakhir ${NAMA[levelLama]} di ${rinci}.`
     : lengkap ? "Semua laporan terakhir di bawah batas Siaga." : "Ada pos tanpa laporan terbaru.";
+  const catatanLama = takPasti ? '<p class="hero-lama">Segera cek kondisi di pos tersebut.</p>'
+    : !levelLama ? ""
+    : levelLama > level ? `<p class="hero-lama kuat"><b>${tinggiLama.length} pos terakhir ${NAMA[levelLama]}, belum terkonfirmasi</b>${rinci}. Segera cek.</p>`
+    : `<p class="hero-lama">Data lama (${NAMA[levelLama]}): ${rinci}.</p>`;
   const kini = new Date(), j = kini.getHours();
   const salam = j < 11 ? "Selamat pagi" : j < 15 ? "Selamat siang" : j < 18 ? "Selamat sore" : "Selamat malam";
-  return `<section class="hero s-${status}">
+  return `<section class="hero s-${status}${takPasti ? " takpasti" : ""}">
     <div class="hero-atas"><span>${salam}</span><span>${kini.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" })}</span></div>
-    <span class="hero-label">Status tertinggi saat ini</span><strong>${judul}</strong><p>${ket}</p>
+    <span class="hero-label">Status tertinggi saat ini</span><strong>${judul}</strong>${level && levelLama > level ? catatanLama : ""}<p>${ket}</p>${level && levelLama > level ? "" : catatanLama}
     <div class="hero-angka">${angka.map(([n, v]) => `<div><b>${v}</b><span>${n}</span></div>`).join("")}</div></section>`;
 }
 
@@ -1101,8 +1117,8 @@ function kartuStatus() {
 
 function kartuWa() {
   const terbaru = Math.max(0, ...pos.map((p) => terkini(laporan, p)?.waktu || 0));
-  const keterangan = terbaru >= Date.now() - JAM_WA * 3600000 ? `Kondisi ${JAM_WA} jam terakhir · data per ${tgl(terbaru)}`
-    : `Tidak ada laporan ${JAM_WA} jam terakhir${terbaru ? " · laporan terakhir " + tgl(terbaru) : ""}`;
+  const keterangan = terbaru >= Date.now() - JAM_DATA_LAMA * 3600000 ? `Kondisi ${JAM_DATA_LAMA} jam terakhir · data per ${tgl(terbaru)}`
+    : `Tidak ada laporan ${JAM_DATA_LAMA} jam terakhir${terbaru ? " · laporan terakhir " + tgl(terbaru) : ""}`;
   return `<div class="card wa"><button type="button" class="tombol-wa" data-bagikan="wa"><span class="bulat">${gambarIkon(IKON.wa)}</span><span><b>Bagikan ke WhatsApp</b><small>${keterangan}</small></span>${gambarIkon(IKON.kirim, 20)}</button>
     ${kartuLipat("pesan", 0, "pesan", "<span>Lihat isi pesan</span>", `<pre>${esc(teksWa())}</pre>`)}</div>`;
 }
@@ -1203,21 +1219,26 @@ function kelompokDas() {
 }
 const waktuLengkap = (t) => new Date(t).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" });
 
-const JAM_WA = 6;
 function teksWa() {
   const titik = ["🟢", "🟡", "🟠", "🔴"];
-  let naik = 0, kosong = 0;
-  const sejak = Date.now() - JAM_WA * 3600000;
+  let naik = 0, kosong = 0, lawas = 0;
+  const sejak = Date.now() - JAM_DATA_LAMA * 3600000;
   const blok = kelompokDas().map((g) => `*${g.nama.toUpperCase()}* (hulu ke hilir)\n` + g.daftar.map((p) => {
     const x = terkini(laporan, p);
-    if (!x || x.waktu < sejak) { kosong++; return `⚪ ${p.name}: tidak ada laporan ${JAM_WA} jam terakhir`; }
+    if (!x || x.waktu < sejak) {
+      kosong++;
+      // status tinggi yang sudah lama tetap disebut, agar tidak dikira aman
+      const tinggi = x && tingkat(p, x.tma);
+      if (tinggi) lawas++;
+      return `⚪ ${p.name}: tidak ada laporan ${JAM_DATA_LAMA} jam terakhir` + (tinggi ? `\n   ⚠️ terakhir ${calcStatus(x.tma, p)} ${x.tma} cm (${tgl(x.waktu)}), segera cek` : "");
+    }
     const t = tingkat(p, x.tma);
     if (t) naik++;
     const tanda = [basi(p, x) && "data terlambat", !x.cek && "belum diverifikasi"].filter(Boolean).join(", ");
     const kapan = new Date(x.waktu).toDateString() === new Date().toDateString() ? jam(x.waktu) : tgl(x.waktu);
     return `${titik[t]} ${p.name}: *${x.tma} cm* ${calcStatus(x.tma, p)} ${tren(x)} (${kapan})` + (tanda ? `\n   ⚠️ ${tanda}` : "");
   }).join("\n"));
-  return `🌊 *LAPORAN TMA SIGAB*\n${waktuLengkap(Date.now())}\nKondisi ${JAM_WA} jam terakhir\n\n${blok.join("\n\n")}\n\nRingkasan: ${naik} pos Siaga ke atas, ${kosong} pos tanpa laporan ${JAM_WA} jam terakhir.`;
+  return `🌊 *LAPORAN TMA SIGAB*\n${waktuLengkap(Date.now())}\nKondisi ${JAM_DATA_LAMA} jam terakhir\n\n${blok.join("\n\n")}\n\nRingkasan: ${naik} pos Siaga ke atas, ${kosong} pos tanpa laporan ${JAM_DATA_LAMA} jam terakhir.` + (lawas ? `\n⚠️ ${lawas} pos terakhir Siaga ke atas belum terkonfirmasi.` : "");
 }
 
 // ambil seluruh laporan pada tanggal itu, tidak dibatasi 300 data di layar
