@@ -1011,7 +1011,9 @@ function kartuStatus() {
 
 function kartuWa() {
   const terbaru = Math.max(0, ...pos.map((p) => terkini(laporan, p)?.waktu || 0));
-  return `<div class="card wa"><button type="button" class="tombol-wa" data-bagikan="wa"><span class="bulat">${gambarIkon(IKON.wa)}</span><span><b>Bagikan ke WhatsApp</b><small>Kondisi ${JAM_WA} jam terakhir${terbaru ? " · data per " + tgl(terbaru) : ""}</small></span>${gambarIkon(IKON.kirim, 20)}</button>
+  const keterangan = terbaru >= Date.now() - JAM_WA * 3600000 ? `Kondisi ${JAM_WA} jam terakhir · data per ${tgl(terbaru)}`
+    : `Tidak ada laporan ${JAM_WA} jam terakhir${terbaru ? " · laporan terakhir " + tgl(terbaru) : ""}`;
+  return `<div class="card wa"><button type="button" class="tombol-wa" data-bagikan="wa"><span class="bulat">${gambarIkon(IKON.wa)}</span><span><b>Bagikan ke WhatsApp</b><small>${keterangan}</small></span>${gambarIkon(IKON.kirim, 20)}</button>
     ${kartuLipat("pesan", 0, "pesan", "<span>Lihat isi pesan</span>", `<pre>${esc(teksWa())}</pre>`)}</div>`;
 }
 
