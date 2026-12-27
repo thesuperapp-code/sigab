@@ -282,7 +282,7 @@ body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
 .pintasan{display:flex;align-items:center;gap:12px;width:100%;margin-top:10px;text-align:left;color:var(--ink)}
 .pintasan>span:nth-child(2){flex:1;min-width:0}.pintasan small{display:block;font-weight:400;font-size:12px;color:var(--muted)}.pintasan small.perlu{color:#8a3800}
 .kabar-ikon{display:flex;align-items:center;justify-content:center;width:36px;height:36px;flex:none;border-radius:50%;background:#eeebfa;color:var(--u)}
-.kepala-kabar{display:flex;align-items:center;justify-content:space-between;gap:8px}.kepala-kabar h2{margin:0}.kepala-kabar button{font-size:12px;padding:8px 12px}
+.kepala-kabar{display:flex;align-items:center;justify-content:space-between;gap:8px}.kepala-kabar h2{margin:0}.kepala-kabar{flex-wrap:wrap}.kepala-kabar .actions{margin:0}.kepala-kabar button{font-size:12px;padding:8px 12px}
 .beranda .kabar{display:flex;gap:12px;align-items:flex-start;line-height:1.5}
 .kabar.diterima .kabar-ikon{background:#dff6e6;color:#126b32}.kabar.revisi .kabar-ikon{background:#ffdcc2;color:#8a3800}
 .beranda .kabar.revisi.baru{background:#fff6f0;border-color:#f3c3a3}

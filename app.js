@@ -184,11 +184,11 @@ function mulaiDengar() {
 
 /* ---------- PEMBERITAHUAN HASIL VERIFIKASI (pemantau) ---------- */
 const kunciKabar = () => "sigab-kabar-" + user.uid;
-let ingatanKabar = null; // { dibaca: [], diberitahu: [] }, tetap jalan walau penyimpanan browser ditolak
+let ingatanKabar = null; // { dibaca: [], diberitahu: [], dihapus: [] }, tetap jalan walau penyimpanan browser ditolak
 function catatan() {
   if (!ingatanKabar) {
     try { ingatanKabar = JSON.parse(localStorage.getItem(kunciKabar())); } catch {}
-    ingatanKabar = { dibaca: [], diberitahu: [], ...ingatanKabar };
+    ingatanKabar = { dibaca: [], diberitahu: [], dihapus: [], ...ingatanKabar };
   }
   return ingatanKabar;
 }
@@ -202,8 +202,8 @@ const diverifikasi = (r) => r.verifiedAt?.toMillis?.() || waktu(r);
 // laporan milik sendiri yang diterima/diminta revisi dalam 7 hari terakhir
 function semuaKabar() {
   if (!profil || admin()) return [];
-  const sejak = Date.now() - 7 * 86400000;
-  return laporan.filter((r) => r.uid === user.uid && (r.statusVerifikasi === "approved" || r.statusVerifikasi === "revision") && diverifikasi(r) >= sejak)
+  const sejak = Date.now() - 7 * 86400000, dihapus = new Set(catatan().dihapus);
+  return laporan.filter((r) => r.uid === user.uid && (r.statusVerifikasi === "approved" || r.statusVerifikasi === "revision") && diverifikasi(r) >= sejak && !dihapus.has(kunciLaporan(r)))
     .sort((a, b) => diverifikasi(b) - diverifikasi(a));
 }
 function kabarBaru() {
@@ -235,9 +235,9 @@ function halamanNotif() {
   const minta = "Notification" in window && Notification.permission === "default"
     ? '<button type="button" class="btn-ghost btn-lebar" data-izin="1">Aktifkan notifikasi hasil verifikasi</button>' : "";
   const bagianKabar = (judul, daftar, b) => (daftar.length ? `<h2 class="judul">${judul}</h2>${daftar.map((r) => kartuKabar(r, b)).join("")}` : "");
-  return `<div class="beranda"><div class="card kepala-kabar"><h2>Pemberitahuan</h2>${baru.length ? '<button type="button" class="btn-ghost" data-baca-semua="1">Tandai semua dibaca</button>' : ""}</div>
+  return `<div class="beranda"><div class="card kepala-kabar"><h2>Pemberitahuan</h2><div class="actions">${baru.length ? '<button type="button" class="btn-ghost" data-baca-semua="1">Tandai semua dibaca</button>' : ""}${semua.length ? '<button type="button" class="btn-hapus" data-bersihkan="1">Bersihkan</button>' : ""}</div></div>
     ${bagianKabar("Baru", baru, true)}${bagianKabar("Sudah dibaca", lama, false)}
-    ${semua.length ? "" : '<div class="card tenang">Belum ada hasil verifikasi dalam 7 hari terakhir.</div>'}${minta}</div>`;
+    ${semua.length ? "" : '<div class="card tenang">Tidak ada pemberitahuan.</div>'}${minta}</div>`;
 }
 // angka kecil di menu Beranda dan notifikasi perangkat (sekali per hasil)
 function beritahu() {
@@ -935,6 +935,11 @@ document.addEventListener("click", async (e) => {
   if (!b || !profil) return;
   const d = b.dataset;
   try {
+    if (d.bersihkan) {
+      const n = kabarBaru().length;
+      if (confirm("Bersihkan semua pemberitahuan?" + (n ? `\n${n} di antaranya belum dibaca.` : "") + "\nLaporan Anda tetap ada di Riwayat.")) catat("dihapus", semuaKabar().map(kunciLaporan));
+      return tampil();
+    }
     if (d.bacaSemua) { catat("dibaca", kabarBaru().map(kunciLaporan)); return tampil(); }
     if (d.baca) { catat("dibaca", [d.baca]); if (!d.lapor) return tampil(); }
     if (d.izin) { await Notification.requestPermission(); return tampil(); }
