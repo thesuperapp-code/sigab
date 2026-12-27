@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>SIGAB • Pemantau & Kendali Banjir</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/400.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/500.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/600.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/ibm-plex-sans@5/700.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <link rel="icon" type="image/png" href="./favicon.png?v=1" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png?v=1" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#3a2394" />
+  <meta name="apple-mobile-web-app-title" content="SIGAB" />
+  <link rel="stylesheet" href="./styles.css?v=18" />
+</head>
+<body class="di-login">
+  <div id="muat" role="status">
+    <svg viewBox="0 0 120 140" width="120" height="140" aria-hidden="true">
+      <defs><clipPath id="bingkaiMuat"><rect x="14" y="8" width="92" height="124" rx="12" /></clipPath></defs>
+      <g clip-path="url(#bingkaiMuat)">
+        <rect x="14" y="8" width="92" height="124" fill="#eef4f8" />
+        <rect x="50" y="8" width="20" height="124" fill="#fff6cf" />
+        <path d="M50 20h14M50 32h9M50 44h14M50 56h9M50 68h14M50 80h9M50 92h14M50 104h9M50 116h14M50 128h9" stroke="#211a45" stroke-width="2" />
+        <g class="muat-air"><path class="muat-ombak" fill="#0f8fcf" opacity=".55" d="M-20 60q10-8 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0V190H-20Z" /></g>
+      </g>
+      <rect x="14" y="8" width="92" height="124" rx="12" fill="none" stroke="#3a2394" stroke-width="3" />
+    </svg>
+    <p id="muatTeks">Membuka SIGAB…</p>
+    <p class="muat-lambat">Sinyal lemah, mohon tunggu.</p>
+  </div>
+  <header class="topbar">
+    <div class="atas">
+      <div class="merek"><img src="./logo.png" width="34" height="34" alt="" /><div><h1>SIGAB</h1><div class="nama-akun"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0-8ZM5 21c0-4 3-6 7-6s7 2 7 6"/></svg><small id="subTitle">Sistem Informasi Siaga Banjir SDABMBK</small></div></div></div>
+      <div class="kanan">
+        <span id="roleBadge" class="badge hidden">-</span>
+        <button id="btnLogout" class="btn-ghost hidden" type="button" aria-label="Keluar" title="Keluar"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg></button>
+      </div>
+    </div>
+    <nav id="nav" class="hidden"></nav>
+  </header>
+
+  <main class="container">
+    <section id="loginView" aria-label="Login SIGAB, Sistem Informasi Siaga Banjir SDABMBK">
+      <div class="card kartu-login">
+        <form id="loginForm">
+          <label for="loginEmail">Email</label>
+          <input id="loginEmail" name="email" type="email" autocomplete="username" required placeholder="nama@instansi.go.id" />
+          <label for="loginPassword">Kata sandi</label>
+          <div class="sandi">
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" required placeholder="Masukkan kata sandi" />
+            <button id="btnLihat" type="button" aria-pressed="false">Lihat</button>
+          </div>
+          <label class="ingat"><input id="ingatSaya" type="checkbox" /> Ingat saya</label>
+          <button id="btnMasuk" class="btn-primary" type="submit">Masuk</button>
+        </form>
+        <p class="kredit"><span id="tahun">2026</span> - Opatek DSDA BMBK</p>
+        <p class="bantuan">Lupa kata sandi? Hubungi admin.</p>
+        <p id="loginMsg" role="status"></p>
+      </div>
+    </section>
+
+    <p id="galat" class="card awas-box hidden" role="alert"></p>
+    <div id="halaman" class="hidden"></div>
+
+    <section id="laporView" class="card hidden">
+      <h2>Input Laporan Cepat</h2>
+      <form id="laporanForm">
+        <label for="posSelect">Pos pantau</label>
+        <select id="posSelect" required></select>
+        <div class="row">
+          <div><label for="inpTma">TMA (cm)</label><input id="inpTma" type="number" min="0" max="2000" required /></div>
+          <div><label for="inpRain">Hujan (mm/jam)</label><input id="inpRain" type="number" min="0" max="1000" value="0" /></div>
+        </div>
+        <label for="inpCondition">Kondisi Lapangan</label>
+        <select id="inpCondition"><option>Normal</option><option>Meluap</option><option>Surut</option></select>
+        <button id="btnKamera" class="btn-ghost btn-lebar" type="button">📷 Buka kamera</button>
+        <div id="kameraBiasa" class="hidden">
+          <label for="inpPhoto">Foto dari kamera</label>
+          <input id="inpPhoto" type="file" accept="image/*" capture="environment" />
+        </div>
+        <img id="pratinjauFoto" class="foto hidden" alt="Pratinjau foto dengan cap" />
+        <label for="inpNote">Catatan</label>
+        <textarea id="inpNote" rows="2" maxlength="500" placeholder="Contoh: sampah menumpuk di jembatan"></textarea>
+        <small class="muted">Jam terisi otomatis saat tombol kirim ditekan.</small>
+        <button class="btn-primary" type="submit">Kirim Laporan SIGAB</button>
+      </form>
+      <p id="formMsg" class="muted" role="status"></p>
+    </section>
+  </main>
+
+  <div id="kamera" class="hidden" role="dialog" aria-label="Kamera laporan">
+    <div class="layar"><video id="video" playsinline muted></video><div id="capLayar"></div></div>
+    <div class="kendali">
+      <input id="catatanKamera" maxlength="500" placeholder="Ketik catatan di foto..." aria-label="Catatan foto" />
+      <div class="row"><button id="btnTutupKamera" class="btn-ghost" type="button">Batal</button><button id="btnJepret" class="btn-ok" type="button">📸 Jepret</button></div>
+    </div>
+  </div>
+
+  <div id="pasang" class="hidden">
+    <img src="./logo.png" width="36" height="36" alt="" />
+    <span id="pasangTeks">Pasang SIGAB di perangkat ini</span>
+    <button id="btnPasang" class="btn-ok" type="button">Pasang</button>
+    <button id="btnNanti" type="button" aria-label="Tutup">✕</button>
+  </div>
+
+  <script src="./pasang.js?v=1"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+  <script type="module" src="./app.js?v=18"></script>
+</body>
+</html>
