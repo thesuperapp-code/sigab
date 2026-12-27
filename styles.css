@@ -305,3 +305,9 @@ body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
 .topbar{padding-bottom:96px;background:linear-gradient(90deg,#1b1245bf 0%,#1b124559 55%,#1b124514 100%),url("./bg-header.jpg") center 55%/cover no-repeat var(--u)}
 .topbar h1,.topbar small,.topbar .nama-akun{text-shadow:0 1px 4px #0009}
 .topbar .kanan .badge,.topbar .kanan #btnLogout{background:#1b1245a6;color:#fff}
+
+/* ---------- KETERANGAN REVISI ---------- */
+.ket-revisi{margin:8px 0;padding:8px 10px;border-left:4px solid #d9480f;background:#fff6f0;color:var(--ink);font-weight:400;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ket-revisi.hidden{display:none}
+.ket-revisi small{display:block;color:var(--muted);font-size:11px}
+.isi-revisi{margin-top:12px}.isi-revisi label{font-weight:700;font-size:14px}

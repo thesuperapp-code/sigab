@@ -1,8 +1,8 @@
 // Selalu ambil versi terbaru dari internet; salinan tersimpan hanya dipakai saat offline/sinyal buruk.
-const CACHE = "sigab-v17";
+const CACHE = "sigab-v18";
 const FIREBASE = "https://www.gstatic.com/firebasejs/10.12.2/";
 const AWAL = [
-  "./", "./styles.css?v=24", "./app.js?v=23", "./pasang.js?v=1", "./logika.js?v=2", "./laporan.js?v=2", "./firebase-config.js",
+  "./", "./styles.css?v=25", "./app.js?v=24", "./pasang.js?v=1", "./logika.js?v=2", "./laporan.js?v=2", "./firebase-config.js",
   "./manifest.webmanifest", "./logo.png", "./favicon.png?v=1", "./bg-login.jpg", "./bg-header.jpg",
   FIREBASE + "firebase-app.js", FIREBASE + "firebase-auth.js", FIREBASE + "firebase-firestore.js",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",

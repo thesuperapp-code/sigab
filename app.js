@@ -105,7 +105,7 @@ function bersihkan() {
   tunggu.clear();
   tanggalLaporan = ""; arsip = { tanggal: "", data: [] }; pilihanBuka.clear(); urutanDraf.clear(); modeUrut.clear(); bukaKelola.clear(); tabKelola = "sungai"; riwayatPos = ""; riwayatSaring = "semua"; riwayatBatas = 30; rentang = 6; dataGrafik = null;
   sumber.pos.clear(); sumber.laporan.clear(); foto.clear();
-  sungai = []; pos = []; laporan = []; petugas = []; profil = null; ingatanKabar = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
+  sungai = []; pos = []; laporan = []; petugas = []; profil = null; ingatanKabar = null; revisiBuka = revisiAktif = null; grafikPos = null; hal = "Beranda"; sedangIsi = false;
   if (peta) { peta.remove(); peta = null; }
   el("halaman").innerHTML = "";
   el("laporanForm").reset();
@@ -209,7 +209,8 @@ function kabarVerifikasi(sejak) {
       return {
         kunci: r.id + ":" + r.statusVerifikasi, tag: r.id, saat: diverifikasi(r), tingkat: 0, gaya: revisi ? "revisi" : "diterima",
         judul: revisi ? "Laporan perlu direvisi" : "Laporan diterima",
-        teks: [`${namaPos(r)}, ${r.tma} cm (${tgl(waktu(r))})`], ulang: revisi ? r.posId : null
+        teks: [`${namaPos(r)}, ${r.tma} cm (${tgl(waktu(r))})`], ulang: revisi ? r.posId : null,
+        catatan: revisi ? r.revisiCatatan || "" : ""
       };
     });
 }
@@ -267,10 +268,10 @@ function pintasanKabar() {
 }
 function kartuKabar(k, baru) {
   const kunci = esc(k.kunci), ikon = k.gaya === "diterima" ? IKON.cek : IKON.bahaya;
-  const tombol = (k.ulang ? `<button type="button" class="btn-ok" data-lapor="${esc(k.ulang)}" data-baca="${kunci}">Kirim ulang</button>` : "") +
+  const tombol = (k.ulang ? `<button type="button" class="btn-ok" data-lapor="${esc(k.ulang)}" data-catatan="${esc(k.catatan)}" data-baca="${kunci}">Kirim ulang</button>` : "") +
     (baru ? `<button type="button" class="btn-ghost" data-baca="${kunci}">Tandai dibaca</button>` : "");
   return `<div class="card kabar ${k.gaya}${baru ? " baru" : ""}"><span class="kabar-ikon">${gambarIkon(ikon, 20)}</span>
-    <div class="isi"><b>${esc(k.judul)}</b>${k.teks.map((t) => `<div class="muted">${esc(t)}</div>`).join("")}${tombol ? `<div class="actions">${tombol}</div>` : ""}</div></div>`;
+    <div class="isi"><b>${esc(k.judul)}</b>${k.teks.map((t) => `<div class="muted">${esc(t)}</div>`).join("")}${k.catatan ? kotakRevisi(k.catatan) : ""}${tombol ? `<div class="actions">${tombol}</div>` : ""}</div></div>`;
 }
 function halamanNotif() {
   const semua = semuaKabar(), baru = kabarBaru(), belum = new Set(baru.map((k) => k.kunci));
@@ -289,7 +290,7 @@ function beritahu() {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const sudah = new Set(catatan().diberitahu);
   baru.filter((k) => !k.lama && !sudah.has(k.kunci)).forEach((k) => {
-    const opsi = { body: k.teks.join("\n"), icon: "./icon-192.png", tag: k.tag, renotify: true };
+    const opsi = { body: [...k.teks, k.catatan].filter(Boolean).join("\n"), icon: "./icon-192.png", tag: k.tag, renotify: true };
     catat("diberitahu", [k.kunci]);
     // Android hanya mengizinkan notifikasi lewat service worker
     navigator.serviceWorker?.getRegistration().then((reg) => (reg ? reg.showNotification(k.judul, opsi) : new Notification(k.judul, opsi))).catch(console.error);
@@ -391,14 +392,30 @@ function ringkasan(daftar, hulu, angka) {
     <div class="hero-angka">${angka.map(([n, v]) => `<div><b>${v}</b><span>${n}</span></div>`).join("")}</div></section>`;
 }
 
+// admin: keterangan revisi yang sedang diketik
+let revisiBuka = null, revisiDraf = "";
+// pemantau: keterangan yang ditampilkan di form saat mengirim ulang
+let revisiAktif = null;
+function tampilRevisi() {
+  const cocok = revisiAktif && hal === "Lapor" && el("posSelect").value === revisiAktif.posId;
+  el("revisiInfo").classList.toggle("hidden", !cocok);
+  el("revisiTeks").textContent = cocok ? revisiAktif.teks : "";
+}
+const kotakRevisi = (teks) => `<div class="ket-revisi"><small>Keterangan admin</small>${esc(teks)}</div>`;
+function formRevisi(r) {
+  return `<div class="isi-revisi"><label for="isiRevisi">Apa yang harus direvisi?</label>
+    <textarea id="isiRevisi" rows="3" maxlength="300" placeholder="Tulis yang perlu diperbaiki pemantau">${esc(revisiDraf)}</textarea>
+    <small id="galatRevisi" class="telat" aria-live="polite"></small>
+    <div class="actions"><button type="button" class="btn-ghost" data-batal-revisi="1">Batal</button><button type="button" class="btn-warn" data-kirim-revisi="${r.id}">Kirim revisi</button></div></div>`;
+}
 function itemLaporan(r, aksi) {
   const p = cari(r.posId);
   const gambar = r.photoDataUrl || foto.get(r.id);
   return `<div class="card"><b>${esc(r.posName || p?.name || r.posId)}</b> · ${esc(r.tma)} cm ${pil(p, r.tma)}<br>
     <span class="muted">${tgl(waktu(r))} · ${esc(r.reporterName)} · ${esc(r.condition || "-")} · hujan ${esc(r.rain || 0)} mm · ${r.statusVerifikasi === "approved" ? "disetujui" : r.statusVerifikasi === "revision" ? "diminta revisi" : "menunggu verifikasi"}</span>
-    ${r.note ? `<div>📝 ${esc(r.note)}</div>` : ""}${gambar ? `<img class="foto" src="${esc(gambar)}" alt="Foto lapangan">` : ""}
+    ${r.note ? `<div>📝 ${esc(r.note)}</div>` : ""}${r.statusVerifikasi === "revision" && r.revisiCatatan ? kotakRevisi(r.revisiCatatan) : ""}${gambar ? `<img class="foto" src="${esc(gambar)}" alt="Foto lapangan">` : ""}
     <div class="actions">${!gambar && r.adaFoto ? `<button class="btn-ghost" data-foto="${r.id}">Lihat foto</button>` : ""}
-    ${aksi ? `<button class="btn-ok" data-act="approved" data-id="${r.id}">Setujui</button><button class="btn-warn" data-act="revision" data-id="${r.id}">Revisi</button>` : ""}</div></div>`;
+    ${aksi && revisiBuka !== r.id ? `<button class="btn-ok" data-act="approved" data-id="${r.id}">Setujui</button><button class="btn-warn" data-buka-revisi="${r.id}">Revisi</button>` : ""}</div>${aksi && revisiBuka === r.id ? formRevisi(r) : ""}</div>`;
 }
 
 const halaman = {
@@ -436,6 +453,7 @@ function tampil(tujuan = hal) {
   if (peta) { peta.remove(); peta = null; }
   el("halaman").innerHTML = hal === "Lapor" ? "" : halaman[hal]();
   isiPilihanPos();
+  tampilRevisi();
   if (hal === "Laporan") muatArsip();
   if (hal === "Peta" && window.L) gambarPeta();
 }
@@ -444,7 +462,7 @@ function segarkan() {
   if (!profil) return;
   isiPilihanPos();
   beritahu();
-  if (hal === "Lapor" || (hal === "Kelola" && sedangIsi) || ["tglLaporan", "riwPos"].includes(document.activeElement?.id)) return;
+  if (hal === "Lapor" || (hal === "Kelola" && sedangIsi) || ["tglLaporan", "riwPos", "isiRevisi"].includes(document.activeElement?.id)) return;
   tampil();
 }
 // umur laporan dan status "terlambat" berubah walau tidak ada data baru
@@ -726,6 +744,7 @@ async function pratinjau() {
   }
 }
 el("inpPhoto").addEventListener("change", () => { janjiLokasi = ambilLokasi(); pratinjau(); });
+el("posSelect").addEventListener("change", tampilRevisi);
 ["posSelect", "inpTma", "inpCondition", "inpNote"].forEach((i) => el(i).addEventListener("change", () => { if (fileFoto()) pratinjau(); }));
 
 el("laporanForm").addEventListener("submit", async (e) => {
@@ -766,6 +785,7 @@ el("laporanForm").addEventListener("submit", async (e) => {
     el("inpTma").value = ""; el("inpNote").value = "";
     el("inpRain").value = "0"; el("inpCondition").value = "Normal";
     hapusFoto();
+    revisiAktif = null; tampilRevisi();
   } catch (err) {
     el("formMsg").textContent = "Gagal kirim: " + err.message;
   }
@@ -844,7 +864,7 @@ function barisRiwayat(r) {
   return bagian("riw-" + r.id, `r-baris s-${status}`,
     `<span class="r-garis"></span><span class="k-nama">${esc(r.posName || p?.name || r.posId)}<small>${jam(waktu(r))} · ${verif}</small></span><span class="r-nilai"><b>${esc(r.tma)}<small> cm</small></b><span class="pill ${status}">${status}${arah}</span></span>`,
     `<div class="r-rinci"><dl><dt>Hujan</dt><dd>${esc(r.rain || 0)} mm</dd><dt>Kondisi</dt><dd>${esc(r.condition || "-")}</dd><dt>Pelapor</dt><dd>${esc(r.reporterName || "-")}</dd></dl>
-      ${r.note ? `<p>📝 ${esc(r.note)}</p>` : ""}${gambar ? `<img class="foto" src="${esc(gambar)}" alt="Foto lapangan">` : r.adaFoto ? `<button type="button" class="btn-ghost" data-foto="${r.id}">Lihat foto</button>` : ""}</div>`);
+      ${r.note ? `<p>📝 ${esc(r.note)}</p>` : ""}${revisi && r.revisiCatatan ? kotakRevisi(r.revisiCatatan) : ""}${gambar ? `<img class="foto" src="${esc(gambar)}" alt="Foto lapangan">` : r.adaFoto ? `<button type="button" class="btn-ghost" data-foto="${r.id}">Lihat foto</button>` : ""}</div>`);
 }
 function halamanRiwayat() {
   const ids = new Set(terlihat().map((p) => p.id));
@@ -1011,7 +1031,19 @@ document.addEventListener("click", async (e) => {
     else if (d.urut) { b.disabled = true; try { await simpanUrutan(d.urut); } finally { b.disabled = false; } }
     else if (d.hapus) { b.disabled = true; try { await hapus(d.hapus, d.id); } finally { b.disabled = false; } }
     else if (d.hal) tampil(d.hal);
-    else if (d.lapor) { tampil("Lapor"); el("posSelect").value = d.lapor; }
+    else if (d.lapor) {
+      tampil("Lapor"); el("posSelect").value = d.lapor;
+      revisiAktif = d.catatan ? { posId: d.lapor, teks: d.catatan } : null; tampilRevisi();
+    }
+    else if (d.bukaRevisi) { revisiBuka = d.bukaRevisi; revisiDraf = ""; tampil(); el("isiRevisi")?.focus(); }
+    else if (d.batalRevisi) { revisiBuka = null; tampil(); }
+    else if (d.kirimRevisi) {
+      const catatanRevisi = revisiDraf.trim();
+      if (!catatanRevisi) { el("galatRevisi").textContent = "Isi dulu apa yang harus direvisi."; el("isiRevisi").focus(); return; }
+      b.disabled = true;
+      await updateDoc(doc(db, "laporan_banjir", d.kirimRevisi), { statusVerifikasi: "revision", revisiCatatan: catatanRevisi, verifiedBy: user.uid, verifiedAt: serverTimestamp() });
+      revisiBuka = null; revisiDraf = ""; tampil();
+    }
     else if (d.grafik) { grafikPos = d.grafik; tampil("Grafik"); }
     else if (d.foto) {
       const s = await getDoc(doc(db, "foto_laporan", d.foto));
@@ -1030,6 +1062,7 @@ document.addEventListener("click", async (e) => {
 });
 
 document.addEventListener("input", (e) => { if (e.target.closest("#halaman form")) sedangIsi = true; });
+document.addEventListener("input", (e) => { if (e.target.id === "isiRevisi") { revisiDraf = e.target.value; el("galatRevisi").textContent = ""; } });
 
 document.addEventListener("submit", async (e) => {
   const f = e.target;
