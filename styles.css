@@ -299,3 +299,9 @@ body:not(.di-login) #pasang{bottom:calc(92px + env(safe-area-inset-bottom))}
 .kabar.tk1 .kabar-ikon{background:#fff1b8;color:#705500}.kabar.tk2 .kabar-ikon{background:#ffdcc2;color:#8a3800}.kabar.tk3 .kabar-ikon{background:#ffd3d3;color:#8f0f0f}
 .beranda .kabar.tk1.baru{background:#fffbe6;border-color:#e8d27a}.beranda .kabar.tk2.baru{background:#fff6f0;border-color:#f3c3a3}.beranda .kabar.tk3.baru{background:#fff1f1;border-color:#f09595}
 .kabar.tk1.baru b{color:#705500}.kabar.tk2.baru b{color:#8a3800}.kabar.tk3.baru b{color:#8f0f0f}
+
+/* ---------- GAMBAR HEADER ---------- */
+/* lapisan gelap di kiri dan atas agar nama aplikasi dan tombol tetap terbaca */
+.topbar{padding-bottom:96px;background:linear-gradient(90deg,#1b1245bf 0%,#1b124559 55%,#1b124514 100%),url("./bg-header.jpg") center 55%/cover no-repeat var(--u)}
+.topbar h1,.topbar small,.topbar .nama-akun{text-shadow:0 1px 4px #0009}
+.topbar .kanan .badge,.topbar .kanan #btnLogout{background:#1b1245a6;color:#fff}
