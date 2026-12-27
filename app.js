@@ -199,32 +199,49 @@ function catat(jenis, kunci) {
 }
 const kunciLaporan = (r) => r.id + ":" + r.statusVerifikasi;
 const diverifikasi = (r) => r.verifiedAt?.toMillis?.() || waktu(r);
-// laporan milik sendiri yang diterima/diminta revisi dalam 7 hari dan belum ditandai dibaca
+// laporan milik sendiri yang diterima/diminta revisi dalam 7 hari terakhir
+function semuaKabar() {
+  if (!profil || admin()) return [];
+  const sejak = Date.now() - 7 * 86400000;
+  return laporan.filter((r) => r.uid === user.uid && (r.statusVerifikasi === "approved" || r.statusVerifikasi === "revision") && diverifikasi(r) >= sejak)
+    .sort((a, b) => diverifikasi(b) - diverifikasi(a));
+}
 function kabarBaru() {
   if (!profil || admin()) return [];
-  const dibaca = new Set(catatan().dibaca), sejak = Date.now() - 7 * 86400000;
-  return laporan.filter((r) => r.uid === user.uid && (r.statusVerifikasi === "approved" || r.statusVerifikasi === "revision") && diverifikasi(r) >= sejak && !dibaca.has(kunciLaporan(r)))
-    .sort((a, b) => diverifikasi(b) - diverifikasi(a));
+  const dibaca = new Set(catatan().dibaca);
+  return semuaKabar().filter((r) => !dibaca.has(kunciLaporan(r)));
 }
 const isiKabar = (r) => ({
   judul: r.statusVerifikasi === "approved" ? "Laporan diterima" : "Laporan perlu direvisi",
   teks: `${r.posName || cari(r.posId)?.name || r.posId}, ${r.tma} cm (${tgl(waktu(r))})`
 });
-function kartuKabar() {
-  const baru = kabarBaru();
+// pintasan di Beranda, hanya muncul bila ada yang belum dibaca
+function pintasanKabar() {
+  const baru = kabarBaru(), revisi = baru.filter((r) => r.statusVerifikasi === "revision").length;
+  if (!baru.length) return "";
+  return `<button type="button" class="card pintasan" data-hal="Notif"><span class="kabar-ikon">${gambarIkon(IKON_MENU.Notif, 20)}</span>
+    <span><b>${baru.length} pemberitahuan baru</b><small class="${revisi ? "perlu" : ""}">${revisi ? `${revisi} laporan perlu direvisi` : "Laporan Anda sudah diterima"}</small></span><span aria-hidden="true">›</span></button>`;
+}
+function kartuKabar(r, baru) {
+  const k = isiKabar(r), revisi = r.statusVerifikasi === "revision", kunci = esc(kunciLaporan(r));
+  const tombol = (revisi ? `<button type="button" class="btn-ok" data-lapor="${esc(r.posId)}" data-baca="${kunci}">Kirim ulang</button>` : "") +
+    (baru ? `<button type="button" class="btn-ghost" data-baca="${kunci}">Tandai dibaca</button>` : "");
+  return `<div class="card kabar ${revisi ? "revisi" : "diterima"}${baru ? " baru" : ""}"><span class="kabar-ikon">${gambarIkon(revisi ? IKON.bahaya : IKON.cek, 20)}</span>
+    <div class="isi"><b>${k.judul}</b><div class="muted">${esc(k.teks)}</div>${tombol ? `<div class="actions">${tombol}</div>` : ""}</div></div>`;
+}
+function halamanNotif() {
+  const semua = semuaKabar(), baru = kabarBaru(), belum = new Set(baru.map((r) => r.id));
+  const lama = semua.filter((r) => !belum.has(r.id));
   const minta = "Notification" in window && Notification.permission === "default"
     ? '<button type="button" class="btn-ghost btn-lebar" data-izin="1">Aktifkan notifikasi hasil verifikasi</button>' : "";
-  if (!baru.length) return minta;
-  return `<h2 class="judul">Hasil verifikasi<span class="hitung">${baru.length}</span></h2>` + baru.map((r) => {
-    const k = isiKabar(r), revisi = r.statusVerifikasi === "revision";
-    return `<div class="card kabar ${revisi ? "revisi" : "diterima"}"><b>${revisi ? "⚠️" : "✅"} ${k.judul}</b><div>${esc(k.teks)}</div>
-      ${revisi ? '<div class="muted">Periksa lagi kondisi di lapangan, lalu kirim laporan baru.</div>' : ""}
-      <div class="actions">${revisi ? `<button type="button" class="btn-ok" data-lapor="${esc(r.posId)}" data-baca="${esc(kunciLaporan(r))}">Kirim ulang</button>` : ""}<button type="button" class="btn-ghost" data-baca="${esc(kunciLaporan(r))}">Tandai dibaca</button></div></div>`;
-  }).join("") + minta;
+  const bagianKabar = (judul, daftar, b) => (daftar.length ? `<h2 class="judul">${judul}</h2>${daftar.map((r) => kartuKabar(r, b)).join("")}` : "");
+  return `<div class="beranda"><div class="card kepala-kabar"><h2>Pemberitahuan</h2>${baru.length ? '<button type="button" class="btn-ghost" data-baca-semua="1">Tandai semua dibaca</button>' : ""}</div>
+    ${bagianKabar("Baru", baru, true)}${bagianKabar("Sudah dibaca", lama, false)}
+    ${semua.length ? "" : '<div class="card tenang">Belum ada hasil verifikasi dalam 7 hari terakhir.</div>'}${minta}</div>`;
 }
 // angka kecil di menu Beranda dan notifikasi perangkat (sekali per hasil)
 function beritahu() {
-  const baru = kabarBaru(), tombol = document.querySelector('#nav [data-hal="Beranda"]');
+  const baru = kabarBaru(), tombol = document.querySelector('#nav [data-hal="Notif"]');
   if (tombol) tombol.dataset.jumlah = baru.length || "";
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const sudah = new Set(catatan().diberitahu);
@@ -243,6 +260,7 @@ const IKON_MENU = {
   Lapor: "M4 8h3l2-3h6l2 3h3v11H4ZM12 10v6M9 13h6",
   Peta: "M9 4L3 6v14l6-2 6 2 6-2V4l-6 2ZM9 4v14M15 6v14",
   Laporan: "M6 3h8l4 4v14H6ZM14 3v4h4M9 13h6M9 17h6",
+  Notif: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4ZM10 21h4",
   Riwayat: "M4 12a8 8 0 1 0 2.3-5.6L4 9M4 4v5h5M12 8v4l3 2",
   Kelola: "M4 7h10M18 7h2M4 17h4M12 17h8M16 4v6M10 14v6"
 };
@@ -335,10 +353,11 @@ const halaman = {
     const angka = [["Pos saya", saya.length], ["Pos saya siaga+", siaga], ["Peringatan hulu", hulu.length]];
     const peringatanHulu = judul("Peringatan dari hulu", hulu.length) + (awas || '<div class="card tenang">Tidak ada peringatan dari pos hulu. Ini bukan jaminan aman: hujan lokal tetap bisa menaikkan air.</div>');
     const milik = judul("Pos saya") + (saya.map(kartu).join("") || '<div class="card">Belum ada pos yang ditugaskan. Hubungi admin.</div>');
-    return `<div class="beranda">${ringkasan(saya, hulu, angka)}${hulu.length ? peringatanHulu + kartuKabar() : kartuKabar() + peringatanHulu}${milik}
+    return `<div class="beranda">${ringkasan(saya, hulu, angka)}${pintasanKabar()}${peringatanHulu}${milik}
       ${sungaiTerlihat().map((s) => judul(`${esc(s.nama)} <em>hulu ke hilir</em>`) + (aliran(terlihat().filter((p) => p.sungaiId === s.id)) || '<div class="card tenang">Belum ada pos.</div>')).join("")}</div>`;
   },
   Grafik: () => halamanGrafik(),
+  Notif: () => halamanNotif(),
   Laporan: () => halamanLaporan(),
   Peta() {
     const tanpa = terlihat().filter((p) => p.lat == null).length;
@@ -349,9 +368,9 @@ const halaman = {
 };
 
 function tampil(tujuan = hal) {
-  if ((tujuan === "Kelola" && !admin()) || (["Lapor", "Grafik"].includes(tujuan) && admin()) || (tujuan === "Laporan" && !admin())) tujuan = "Beranda";
+  if ((tujuan === "Kelola" && !admin()) || (["Lapor", "Grafik", "Notif"].includes(tujuan) && admin()) || (["Laporan", "Peta"].includes(tujuan) && !admin())) tujuan = "Beranda";
   hal = tujuan; sedangIsi = false;
-  const menu = admin() ? ["Beranda", "Laporan", "Peta", "Riwayat", "Kelola"] : ["Beranda", "Grafik", "Lapor", "Peta", "Riwayat"];
+  const menu = admin() ? ["Beranda", "Laporan", "Peta", "Riwayat", "Kelola"] : ["Beranda", "Grafik", "Lapor", "Notif", "Riwayat"];
   el("nav").innerHTML = menu.map((k) => `<button type="button" data-hal="${k}" class="${k === hal ? "on" : ""}${k === "Lapor" ? " tengah" : ""}" ${k === hal ? 'aria-current="page"' : ""}><b>${gambarIkon(IKON_MENU[k])}</b>${k}</button>`).join("");
   beritahu();
   el("laporView").classList.toggle("hidden", hal !== "Lapor");
@@ -916,6 +935,7 @@ document.addEventListener("click", async (e) => {
   if (!b || !profil) return;
   const d = b.dataset;
   try {
+    if (d.bacaSemua) { catat("dibaca", kabarBaru().map(kunciLaporan)); return tampil(); }
     if (d.baca) { catat("dibaca", [d.baca]); if (!d.lapor) return tampil(); }
     if (d.izin) { await Notification.requestPermission(); return tampil(); }
     if (d.rentang) { rentang = Number(d.rentang); tampil(); }
